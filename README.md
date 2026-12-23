@@ -7,7 +7,7 @@ ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot. Use --cookies
 ```
 
 yt-dlp works on your laptop and then fails like this on AWS, Google Cloud, Hetzner, a VPS or a CI machine, because
-YouTube, TikTok and Instagram turn away the addresses of cloud servers. With this plugin installed, your command and your
+YouTube, and at times TikTok and Instagram, turn away the addresses of cloud servers. With this plugin installed, your command and your
 code stay as they are. When a site refuses yt-dlp, the same video comes through
 [Suprsonic's video download API](https://suprsonic.ai/apis/video-download?utm_source=yt-dlp&utm_medium=readme), and yt-dlp
 saves it as if it had fetched it itself: same file name, same `-f` and `-S` choice, same post-processing.
@@ -15,7 +15,7 @@ saves it as if it had fetched it itself: same file name, same `-f` and `-S` choi
 ```
 $ yt-dlp -S res:720 "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 [youtube+suprsonic] aqz-KE-bpKQ: Sign in to confirm you’re not a bot. Fetching it through Suprsonic (3 credits if it arrives)
-[youtube+suprsonic] aqz-KE-bpKQ: 720p delivered, 84.1 MB, 3 credits
+[youtube+suprsonic] aqz-KE-bpKQ: 720p delivered, 170.9 MB, 3 credits
 [download] Destination: Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film [aqz-KE-bpKQ].mp4
 ```
 
@@ -99,7 +99,17 @@ This plugin is for when you want the file and none of that to look after.
 ## See it on a blocked server
 
 The workflow [On a server YouTube blocks](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/blocked-server.yml)
-asks for the same videos on one of GitHub's cloud machines twice, without the plugin and with it. Its last run shows both.
+asks for the same videos on one of GitHub's cloud machines twice, without the plugin and with it. On 23 December 2026, with
+yt-dlp 2026.12.12, three such machines gave the same answers:
+
+| Video | yt-dlp alone | With the plugin |
+|---|---|---|
+| YouTube `jNQXAC9IVRw` | Sign in to confirm you're not a bot | 0.6 MB through Suprsonic in 16 s |
+| YouTube `aqz-KE-bpKQ` (10 minutes, 720p60) | Sign in to confirm you're not a bot | 170.9 MB through Suprsonic in 26 s |
+| YouTube `dQw4w9WgXcQ` | 21.0 MB in 8 s | 21.0 MB in 9 s, Suprsonic not asked |
+| YouTube Short `k5Z7sFwFF7Q` | Sign in to confirm you're not a bot | 8.7 MB through Suprsonic in 29 s |
+| TikTok | 1.5 MB in 2 s | 1.5 MB in 2 s, Suprsonic not asked |
+| Instagram | 17.1 MB in 3 s | 17.1 MB in 2 s, Suprsonic not asked |
 
 ## Good to know
 

@@ -27,7 +27,7 @@ def fetch(url, folder, *extra):
     files = [f for f in Path(folder).iterdir() if f.is_file()]
     if done.returncode or not files:
         said = [line for line in done.stderr.splitlines() if line.startswith('ERROR')] or ['no file']
-        return f'refused: {said[-1].partition(": ")[2][:110]}'
+        return f'refused: {said[-1].partition("] ")[2][:110]}'
     through = ' through Suprsonic' if 'Fetching it through Suprsonic' in done.stdout else ''
     return f'{files[0].stat().st_size / 1e6:.1f} MB{through} in {time.monotonic() - began:.0f} s'
 
