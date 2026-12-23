@@ -1,6 +1,7 @@
 """What the usual fixes for "Sign in to confirm you're not a bot" do on this machine: eight public YouTube videos, asked
 for with each fix. Run by hand on cloud servers (.github/workflows/usual-fixes.yml). yt-dlp's --test stops every download
-after its first 10 KB, which is enough to see whether YouTube hands the video over."""
+after its first 10 KB, which is enough to see whether YouTube hands the video over; one stream is asked for, since two such
+beginnings cannot be merged."""
 
 import json
 import os
@@ -39,7 +40,7 @@ def ask(video, extra):
     with tempfile.TemporaryDirectory() as folder:
         try:
             done = subprocess.run(
-                [sys.executable, '-m', 'yt_dlp', '--test', '--no-progress', '--no-warnings', '-S', 'res:360',
+                [sys.executable, '-m', 'yt_dlp', '--test', '--no-progress', '--no-warnings', '-f', 'bv*/b', '-S', 'res:360',
                  *(['--ffmpeg-location', os.environ['FFMPEG']] if os.environ.get('FFMPEG') else []),
                  '-o', f'{folder}/%(id)s.%(ext)s', *extra, '--', f'https://www.youtube.com/watch?v={video}'],
                 capture_output=True, text=True, timeout=120)
@@ -48,9 +49,10 @@ def ask(video, extra):
         if not done.returncode and any(f.stat().st_size for f in Path(folder).iterdir()):
             return 'arrived'
     said = ' '.join(line for line in done.stderr.splitlines() if line.startswith('ERROR'))
-    if 'not a bot' in said:
-        return 'not a bot'
-    return (said.partition('] ')[2].partition(': ')[2] or 'no file')[:90]
+    for known in ('not a bot', 'rate-limited by YouTube', 'HTTP Error 403', 'Requested format is not available'):
+        if known in said:
+            return known
+    return said[:200] or 'no file'
 
 
 def run(name, extra):
