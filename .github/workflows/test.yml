@@ -1,0 +1,26 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "20 6 * * 1" # yt-dlp changes often: a Monday run says when it breaks the plugin
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        yt-dlp: ["yt-dlp==2025.9.26", "yt-dlp", "--pre yt-dlp"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q . pytest && pip install -q -U ${{ matrix.yt-dlp }}
+      - run: yt-dlp --version && python -m pytest -q

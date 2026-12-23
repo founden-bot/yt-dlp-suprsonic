@@ -1,0 +1,25 @@
+name: On a server YouTube blocks
+
+# GitHub's machines are ordinary cloud servers, so sites treat them as they treat yours. This asks for the same videos
+# there twice: yt-dlp alone, then yt-dlp with this plugin.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: denoland/setup-deno@v2 # yt-dlp's own requirement for YouTube since late 2025
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q -U "yt-dlp[default]" . && yt-dlp --version
+      - run: python tests/blocked_server.py
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}

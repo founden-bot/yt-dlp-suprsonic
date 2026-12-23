@@ -1,0 +1,257 @@
+"""A yt-dlp plugin: when a site blocks this machine, the file comes through Suprsonic instead.
+
+yt-dlp works as before. Only when YouTube, TikTok, Instagram, Facebook, X or Vimeo refuses it ("Sign in to confirm
+you're not a bot", a blocked address, a login page), the plugin asks Suprsonic's API (https://suprsonic.ai) for the
+same video and hands yt-dlp the finished file, with the title, uploader and dates yt-dlp could still read itself. The
+quality is the one your own -f and -S ask for. A video that does not arrive costs nothing.
+
+The API key is read from SUPRSONIC_API_KEY, or from --extractor-args "suprsonic:api_key=...". See the README for the
+other settings (mode, quality, max_credits).
+"""
+
+import json
+import os
+import time
+
+from yt_dlp.extractor.facebook import FacebookIE
+from yt_dlp.extractor.instagram import InstagramIE
+from yt_dlp.extractor.tiktok import TikTokIE
+from yt_dlp.extractor.twitter import TwitterIE
+from yt_dlp.extractor.vimeo import VimeoIE
+from yt_dlp.extractor.youtube import YoutubeIE
+from yt_dlp.utils import ExtractorError, UserNotLive, float_or_none, int_or_none, url_or_none
+
+__version__ = '0.1.0'
+
+API = 'https://suprsonic.ai/v1/video/download'
+KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source=yt-dlp&utm_medium=plugin'
+AUDIO = 'm4a'
+CREDITS = {'mp4': 3, AUDIO: 2}
+# What the API can be asked for, and the height each stands for when the user's own format choice is read.
+QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
+# How long a file may take to be made: the API reads videos of up to three hours and answers "processing" meanwhile.
+LONGEST_WAIT = 20 * 60
+
+
+class Unreachable(Exception):
+    """The API gave no usable answer."""
+
+
+def merged(quality, height, url, **fields):
+    """The file as yt-dlp lists it: one MP4 that holds both picture and sound."""
+    return {
+        'format_id': f'suprsonic-{quality}', 'url': url, 'ext': 'mp4', 'height': height,
+        'vcodec': 'avc1', 'acodec': 'mp4a', 'format_note': 'through Suprsonic', **fields}
+
+
+def halves(quality, height, url, **fields):
+    """The same MP4 offered as its picture and its sound, for a choice such as "bestvideo+bestaudio", which takes no
+    file that holds both. They rank below the whole file, so they are taken only when it cannot be."""
+    whole = merged(quality, height, url, preference=-10, **fields)
+    return [{**whole, 'format_id': f'suprsonic-{quality}-video', 'acodec': 'none'},
+            {**whole, 'format_id': f'suprsonic-{quality}-audio', 'vcodec': 'none', 'height': None}]
+
+
+def audio(url, **fields):
+    return {'format_id': 'suprsonic-audio', 'url': url, 'ext': 'm4a', 'vcodec': 'none', 'acodec': 'mp4a',
+            'format_note': 'through Suprsonic', **fields}
+
+
+def playable(formats):
+    """Whether any of them holds picture or sound: YouTube can leave a blocked machine only its preview images."""
+    return any(f.get('vcodec') != 'none' or f.get('acodec') != 'none' for f in formats or [])
+
+
+def with_suprsonic(extractor):
+    """`extractor` with Suprsonic behind it, registered the way yt-dlp registers a plugin's override."""
+
+    class PluginIE(extractor, plugin_name='suprsonic'):
+        _suprsonic_refusal = None
+
+        # Settings
+
+        def _suprsonic_setting(self, name, default=None):
+            return (self._configuration_arg(name, [default], ie_key='suprsonic', casesense=True) or [default])[0]
+
+        def _suprsonic_key(self):
+            return (self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or '').strip()
+
+        # Where the site's refusal is met. yt-dlp's own extractors go on without formats when they are told to
+        # (--ignore-no-formats-error), and answer with the title, uploader and dates they did read: the same here.
+
+        def raise_no_formats(self, msg, expected=False, video_id=None):
+            if not expected or self._suprsonic_refusal is None:
+                return super().raise_no_formats(msg, expected=expected, video_id=video_id)
+            self._suprsonic_refusal.append(msg)
+
+        def _real_extract(self, url):
+            mode = self._suprsonic_setting('mode', 'fallback')
+            if mode == 'never' or self.get_param('wait_for_video'):
+                return super()._real_extract(url)
+            info, refusal, original = {}, None, None
+            if mode != 'always':
+                self._suprsonic_refusal = refusals = []
+                try:
+                    info = super()._real_extract(url)
+                except UserNotLive:
+                    raise
+                except ExtractorError as error:
+                    refusals.append(error)
+                finally:
+                    self._suprsonic_refusal = None
+                if info.get('entries') or (playable(info['formats']) if 'formats' in info else not refusals):
+                    return info
+                original = refusals[-1] if refusals else 'Only images are available for this video'
+                if not isinstance(original, ExtractorError):
+                    original = ExtractorError(original, expected=True, video_id=info.get('id'))
+                if info.get('live_status') in ('is_live', 'is_upcoming'):
+                    raise original
+                refusal = original.orig_msg.strip().partition('. ')[0].rstrip('.')
+            video_id = info.get('id') or self.get_temp_id(url) or self._generic_id(url)
+            try:
+                return {**info, **self._suprsonic_video(url, video_id, info, refusal)}
+            except Unreachable as error:
+                raise ExtractorError(
+                    f'{refusal}. {error}' if refusal else str(error), expected=True, video_id=video_id,
+                    cause=original) from original
+
+        # The file
+
+        def _suprsonic_video(self, url, video_id, info, refusal):
+            title = info.get('title') or video_id
+            params = self._downloader.params
+            prints_the_link = any(params.get(name) for name in (
+                'forceurl', 'forcejson', 'dump_single_json', 'print_to_file', 'forceprint'))
+            if params.get('listformats') or (
+                    (params.get('simulate') or params.get('skip_download')) and not prints_the_link):
+                # Nothing is downloaded, so nothing is fetched or charged: what could be, is listed.
+                offers = self._suprsonic_offers(url)
+                return {'id': video_id, 'title': title, 'formats': [
+                    offer for offer in offers if not (params.get('listformats') and offer.get('preference'))]}
+
+            wanted, quality, in_halves = self._suprsonic_choice(url)
+            key = self._suprsonic_key()
+            if not key:
+                raise Unreachable(
+                    f'Suprsonic can fetch it: set SUPRSONIC_API_KEY to a key from {KEY_PAGE} (25 free credits, '
+                    f'{CREDITS[wanted]} a file)')
+            limit = int_or_none(self._suprsonic_setting('max_credits'))
+            spent = self._downloader.__dict__.setdefault('_suprsonic_spent', [])
+            if limit is not None and sum(spent) + CREDITS[wanted] > limit:
+                raise Unreachable(f'Not fetched through Suprsonic: this run has used {sum(spent)} of its max_credits={limit}')
+
+            self.to_screen(
+                f'{video_id}: {refusal + ". " if refusal else ""}Fetching it through Suprsonic '
+                f'({CREDITS[wanted]} credits if it arrives)')
+            data, credits = self._suprsonic_file(
+                {'url': url, 'format': wanted, **({'quality': quality} if wanted == 'mp4' else {})}, video_id, key)
+            spent.append(credits)
+            link = url_or_none(data.get('download_url'))
+            if not link:
+                raise Unreachable('Suprsonic answered without a file')
+            size = float_or_none(data.get('filesize_mb'), invscale=1024 * 1024)
+            fields = {'filesize_approx': int(size)} if size else {}
+            height = int_or_none(str(data.get('quality') or '').rstrip('p'))
+            if wanted == AUDIO:
+                formats = [audio(link, **fields)]
+            else:
+                formats = [merged(quality, height, link, **fields)]
+                if in_halves:
+                    formats += halves(quality, height, link, **fields)
+            self.to_screen(
+                f'{video_id}: {"sound" if wanted == AUDIO else f"{height}p" if height else "file"} delivered'
+                f'{f", {data["filesize_mb"]} MB" if data.get("filesize_mb") else ""}, {credits} credits')
+            return {
+                'id': video_id,
+                'title': info.get('title') or data.get('title') or video_id,
+                'duration': info.get('duration') or float_or_none(data.get('duration_seconds')),
+                'thumbnail': info.get('thumbnail') or url_or_none(data.get('thumbnail_url')),
+                'formats': formats,
+            }
+
+        def _suprsonic_offers(self, url):
+            """Every file the API can be asked for, ranked the way yt-dlp ranks formats (-S included), best last."""
+            offers = [audio(url)]
+            for quality, height in QUALITIES.items():
+                offers += [merged(quality, height, url), *halves(quality, height, url)]
+            info = {'id': '', 'formats': offers}
+            self._downloader.sort_formats(info)
+            return info['formats']
+
+        def _suprsonic_choice(self, url):
+            """What the user's own -f and -S take of those files: (mp4 or m4a, quality, as two halves)."""
+            fixed = self._suprsonic_setting('quality')
+            if fixed and fixed not in QUALITIES:
+                raise Unreachable(f'suprsonic:quality takes {", ".join(QUALITIES)}, not {fixed!r}')
+            ydl, offers = self._downloader, self._suprsonic_offers(url)
+            if fixed:
+                offers = [o for o in offers if o['vcodec'] == 'none' and o['format_id'] == 'suprsonic-audio'
+                          or f'suprsonic-{fixed}' in o['format_id']]
+            selector = ydl.format_selector
+            if selector in (None, '-'):
+                selector = ydl.build_format_selector('best')
+            chosen = [part for pick in selector({
+                'formats': offers, 'has_merged_format': True, 'incomplete_formats': False,
+            }) for part in (pick.get('requested_formats') or [pick])]
+            if not chosen:
+                raise Unreachable(
+                    f'Suprsonic has no file that fits your format choice ({ydl.params.get("format")}): it delivers one '
+                    f'MP4 (H.264 and AAC) of {", ".join(QUALITIES)}, or its sound as M4A')
+            pictures = [part for part in chosen if part.get('vcodec') != 'none']
+            if not pictures:
+                return AUDIO, None, False
+            best = max(pictures, key=lambda part: part.get('height') or 0)
+            quality = next(q for q, height in QUALITIES.items() if height == best['height'])
+            return 'mp4', quality, any(part['acodec'] == 'none' for part in pictures)
+
+        def _suprsonic_file(self, body, video_id, key):
+            """The finished file's record and what it cost. A long video is asked for again until it is ready: asking
+            is free, and asking again for the same file never starts or charges a second one."""
+            until, failures = time.monotonic() + LONGEST_WAIT, 0
+            while True:
+                answer = self._download_json(
+                    API, video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True,
+                    data=json.dumps(body).encode(), headers={
+                        'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
+                        'User-Agent': f'yt-dlp-suprsonic/{__version__}'})
+                answer = answer if isinstance(answer, dict) else {}
+                data, error = answer.get('data') or {}, answer.get('error') or {}
+                if answer.get('success') and data.get('status') != 'processing':
+                    return data, int_or_none(answer.get('credits_used'), default=0)
+                if answer.get('success'):
+                    pause = int_or_none(data.get('retry_after_seconds'), default=20)
+                    body = {'job_id': data['job_id']} if data.get('job_id') else body
+                    self.to_screen(f'{video_id}: Suprsonic is still making the file, asking again in {pause} seconds')
+                elif error.get('status') == 429:
+                    pause = int_or_none(error.get('retry_after_seconds'), default=60)
+                    self.to_screen(f'{video_id}: too many requests to Suprsonic in a minute, going on in {pause} seconds')
+                elif error:
+                    raise Unreachable(self._suprsonic_reason(error))
+                else:
+                    failures += 1
+                    pause = 5 * failures
+                    if failures > 3:
+                        raise Unreachable('Suprsonic could not be reached')
+                if time.monotonic() + pause > until:
+                    raise Unreachable('Suprsonic did not have the file ready in time. Run the same command again: '
+                                      'the file is kept for you, and it is charged once')
+                time.sleep(pause)
+
+        @staticmethod
+        def _suprsonic_reason(error):
+            said = ' '.join(str(error.get('detail') or error.get('title') or 'it gave no reason').split())
+            if error.get('payment_url'):
+                return f'{said} {error["payment_url"]}' if error['payment_url'] not in said else said
+            if error.get('status') in (401, 403):
+                return f'Suprsonic refused the API key: {said}'
+            return f'Suprsonic could not fetch it either, so nothing was charged: {said}'
+
+    return PluginIE
+
+
+SuprsonicYoutubeIE = with_suprsonic(YoutubeIE)
+SuprsonicTikTokIE = with_suprsonic(TikTokIE)
+SuprsonicInstagramIE = with_suprsonic(InstagramIE)
+SuprsonicFacebookIE = with_suprsonic(FacebookIE)
+SuprsonicTwitterIE = with_suprsonic(TwitterIE)
+SuprsonicVimeoIE = with_suprsonic(VimeoIE)

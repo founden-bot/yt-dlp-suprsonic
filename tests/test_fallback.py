@@ -1,0 +1,213 @@
+"""The plugin against a stand-in for the API and an extractor a site refuses: no network, no key, no credits."""
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+import yt_dlp
+from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.plugins import load_all_plugins
+from yt_dlp.utils import DownloadError
+
+load_all_plugins()
+from yt_dlp_plugins.extractor import suprsonic  # noqa: E402
+
+BLOCKED = 'Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication'
+FILE = b'0' * 2048
+
+
+class Api(BaseHTTPRequestHandler):
+    answers, asked = [], []
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.asked.append({**body, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
+        status, answer = self.answers.pop(0)
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(json.dumps(answer).encode() if isinstance(answer, dict) else answer)
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(FILE)))
+        self.end_headers()
+        self.wfile.write(FILE)
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.fixture
+def api(monkeypatch):
+    server = HTTPServer(('127.0.0.1', 0), Api)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f'http://127.0.0.1:{server.server_port}'
+    monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
+    monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
+    monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
+    Api.answers, Api.asked = [], []
+    Api.base = base
+    yield Api
+    server.shutdown()
+
+
+def done(api, quality='720', credits=3, **data):
+    return 200, {'success': True, 'credits_used': credits, 'data': {
+        'status': 'done', 'download_url': f'{api.base}/file', 'quality': quality, 'filesize_mb': 1.5,
+        'title': 'Title of the API', 'duration_seconds': 19, **data}}
+
+
+def refused(status, detail, **more):
+    return status, {'success': False, 'error': {'status': status, 'title': 'No', 'detail': detail, **more}}
+
+
+def run(native, tmp_path=None, download=False, args=None, **params):
+    """`native` stands for what the site let yt-dlp have; a string is its refusal, met after the metadata was read."""
+
+    class SiteIE(InfoExtractor):
+        _VALID_URL = r'https?://site\.test/(?P<id>\w+)'
+
+        def _real_extract(self, url):
+            if isinstance(native, Exception):
+                raise native
+            if isinstance(native, str):
+                self.raise_no_formats(native, expected=True)
+                return {'id': 'abc', 'title': 'Title of the site', 'uploader': 'Someone', 'formats': []}
+            return {'id': 'abc', 'title': 'Title of the site', **native}
+
+    ydl = yt_dlp.YoutubeDL({
+        'quiet': True, 'no_warnings': True, 'extractor_args': {'suprsonic': args or {}},
+        **({'outtmpl': str(tmp_path / '%(id)s.%(ext)s')} if tmp_path else {}), **params}, auto_init=False)
+    ydl.add_info_extractor(suprsonic.with_suprsonic(SiteIE)())
+    return ydl.extract_info('https://site.test/abc', download=download)
+
+
+OWN = {'formats': [{'format_id': '18', 'url': 'https://site.test/v.mp4', 'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'mp4a'}]}
+IMAGES = {'formats': [{'format_id': 'sb0', 'url': 'https://site.test/sb', 'ext': 'mhtml', 'vcodec': 'none', 'acodec': 'none'}]}
+
+
+def test_a_video_the_site_gives_is_left_to_yt_dlp(api):
+    assert run(OWN)['format_id'] == '18'
+    assert api.asked == []
+
+
+def test_a_refused_video_is_fetched_and_keeps_what_the_site_told(api):
+    api.answers = [done(api)]
+    info = run(BLOCKED)
+    assert (info['title'], info['uploader'], info['height'], info['duration']) == ('Title of the site', 'Someone', 720, 19)
+    assert info['url'] == f'{api.base}/file'
+    assert api.asked[0]['url'] == 'https://site.test/abc' and api.asked[0]['format'] == 'mp4'
+    assert api.asked[0]['key'] == 'Bearer omk_test' and api.asked[0]['agent'].startswith('yt-dlp-suprsonic/')
+
+
+def test_an_extractor_that_stops_and_one_that_has_only_images_are_refusals_too(api):
+    from yt_dlp.utils import ExtractorError
+    api.answers = [done(api), done(api)]
+    assert run(ExtractorError('Your IP address is blocked', expected=True))['title'] == 'Title of the API'
+    assert run(IMAGES)['height'] == 720
+
+
+@pytest.mark.parametrize(('choice', 'asked'), [
+    ({}, ('mp4', 'best')),
+    ({'format': 'best[height<=720]'}, ('mp4', '720')),
+    ({'format': 'bv*[height<=480]+ba/b[height<=480]'}, ('mp4', '480')),
+    ({'format_sort': ['res:1080']}, ('mp4', '1080')),
+    ({'format': 'bestaudio/best'}, ('m4a', None)),
+    ({'format': 'best[height<=720]', 'args': {'quality': ['1080']}}, None),
+    ({'args': {'quality': ['360']}}, ('mp4', '360')),
+])
+def test_the_file_asked_for_is_the_one_the_users_own_choice_takes(api, choice, asked):
+    api.answers = [done(api, str(asked[1]) if asked and asked[1] not in (None, 'best') else '720')]
+    if asked is None:
+        with pytest.raises(DownloadError, match='no file that fits'):
+            run(BLOCKED, **choice)
+        assert api.asked == []
+        return
+    run(BLOCKED, **choice)
+    assert (api.asked[0]['format'], api.asked[0].get('quality')) == asked
+
+
+def test_a_strict_choice_of_two_halves_still_finds_its_formats(api):
+    api.answers = [done(api)]
+    info = run(BLOCKED, format='bestvideo[height<=720]+bestaudio')
+    assert [f['format_id'] for f in info['requested_formats']] == ['suprsonic-720-video', 'suprsonic-720-audio']
+
+
+def test_a_long_video_is_waited_for_and_paid_once(api):
+    waiting = 200, {'success': True, 'credits_used': 0, 'data': {
+        'status': 'processing', 'job_id': 'vdl_1', 'retry_after_seconds': 30}}
+    api.answers = [waiting, refused(429, 'Too many', retry_after_seconds=60), (502, b'<html>'), done(api)]
+    assert run(BLOCKED)['height'] == 720
+    assert [a.get('job_id') for a in api.asked] == [None, 'vdl_1', 'vdl_1', 'vdl_1']
+
+
+def test_the_file_lands_on_disk(api, tmp_path):
+    api.answers = [done(api)]
+    run(BLOCKED, tmp_path, download=True)
+    assert (tmp_path / 'abc.mp4').read_bytes() == FILE
+
+
+@pytest.mark.parametrize(('answer', 'said'), [
+    (refused(402, 'You are out of credits.', payment_url='https://suprsonic.ai/pay'), 'out of credits. https://suprsonic.ai/pay'),
+    (refused(401, 'API key not found'), 'refused the API key'),
+    (refused(502, 'This video is private.'), 'nothing was charged: This video is private'),
+])
+def test_a_refusal_of_the_api_names_the_site_first_and_then_what_to_do(api, answer, said):
+    api.answers = [answer]
+    with pytest.raises(DownloadError) as error:
+        run(BLOCKED)
+    assert str(error.value).index('not a bot') < str(error.value).index(said)
+
+
+def test_without_a_key_the_error_says_where_to_get_one(api, monkeypatch):
+    monkeypatch.delenv('SUPRSONIC_API_KEY')
+    with pytest.raises(DownloadError, match='not a bot.*SUPRSONIC_API_KEY.*25 free credits'):
+        run(BLOCKED)
+    assert api.asked == []
+
+
+def test_a_run_stops_at_its_max_credits(api):
+    api.answers = [done(api)]
+    with pytest.raises(DownloadError, match='max_credits=2'):
+        run(BLOCKED, args={'max_credits': ['2']})
+    assert api.asked == []
+
+
+def test_a_look_at_the_formats_or_a_dry_run_costs_nothing(api):
+    for params in ({'listformats': True}, {'simulate': True}, {'skip_download': True}):
+        run(BLOCKED, **params)
+    assert api.asked == []
+    api.answers = [done(api)]
+    run(BLOCKED, simulate=True, forceurl=True)
+    assert len(api.asked) == 1
+
+
+def test_the_modes(api):
+    with pytest.raises(DownloadError, match='not a bot'):
+        run(BLOCKED, args={'mode': ['never']})
+    api.answers = [done(api)]
+    assert run(OWN, args={'mode': ['always']})['height'] == 720
+
+
+def test_a_stream_that_has_not_started_is_not_fetched(api):
+    with pytest.raises(DownloadError, match='begins'):
+        class SoonIE(InfoExtractor):
+            _VALID_URL = r'https?://site\.test/(?P<id>\w+)'
+
+            def _real_extract(self, url):
+                self.raise_no_formats('This live event begins in 2 hours', expected=True)
+                return {'id': 'abc', 'title': 'Soon', 'formats': [], 'live_status': 'is_upcoming'}
+        ydl = yt_dlp.YoutubeDL({'quiet': True}, auto_init=False)
+        ydl.add_info_extractor(suprsonic.with_suprsonic(SoonIE)())
+        ydl.extract_info('https://site.test/abc', download=False)
+    assert api.asked == []
+
+
+def test_yt_dlp_loads_it_for_the_sites_that_block_servers():
+    from yt_dlp.extractor import youtube
+    from yt_dlp.globals import plugin_ies_overrides
+    names = {ie.__name__: [o.PLUGIN_NAME for o in overrides] for ie, overrides in plugin_ies_overrides.value.items()}
+    for name in ('YoutubeIE', 'TikTokIE', 'InstagramIE', 'FacebookIE', 'TwitterIE', 'VimeoIE'):
+        assert 'suprsonic' in names[name]
+    assert youtube.YoutubeIE.ie_key() == 'Youtube'
