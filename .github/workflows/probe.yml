@@ -1,0 +1,19 @@
+name: probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy: { fail-fast: false, matrix: { machine: [1, 2, 3, 4, 5, 6] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: denoland/setup-deno@v2
+      - run: pip install -q -U "yt-dlp[default,curl-cffi]" .
+      - env: { SUPRSONIC_API_KEY: "${{ secrets.SUPRSONIC_API_KEY }}" }
+        run: |
+          for n in 1 2 3; do for v in jNQXAC9IVRw aqz-KE-bpKQ dQw4w9WgXcQ k5Z7sFwFF7Q UF8uR6Z6KLc arj7oStGLkU YE7VzlLtp-4 LXb3EKWsInQ; do
+            ( yt-dlp -v --test --no-progress -f "bv*/b" -S res:360 -o "o$n/%(id)s.%(ext)s" -- "https://www.youtube.com/watch?v=$v" > log.$n.$v 2>&1 || { echo "FAILED $n $v"; grep -E "ERROR|Invoking|suprsonic\]|delivered|format" log.$n.$v | cut -c1-260 | tail -9; } ) &
+          done; wait; done; grep -l "Fetching it through" log.* | wc -l; echo DONE
