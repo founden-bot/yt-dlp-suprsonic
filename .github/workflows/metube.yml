@@ -1,6 +1,7 @@
 name: Inside another app
 
-# The plugin in an app that has yt-dlp inside, here MeTube, given to it as one file and one environment variable.
+# The plugin in an app that has yt-dlp inside, here MeTube, given to it as one file and one environment variable, and the
+# published Docker image, both with a video YouTube refuses to a cloud machine.
 
 on:
   workflow_dispatch:
@@ -31,3 +32,14 @@ jobs:
           echo "== without the plugin"; ls -la alone; docker logs alone 2>&1 | tail -8 | cut -c1-300
           echo "== with it"; ls -la helped; docker logs helped 2>&1 | tail -8 | cut -c1-300
           ls helped/*.mp4
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+        run: |
+          mkdir out
+          docker run --rm -u "$(id -u)" -v "$PWD/out:/downloads" -e SUPRSONIC_API_KEY \
+            ghcr.io/founden-bot/yt-dlp-suprsonic "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          ls -la out; ls out/*.mp4

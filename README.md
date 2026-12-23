@@ -32,10 +32,13 @@ A key comes with 25 free credits, enough for 8 videos, and needs no card:
 [get a key](https://suprsonic.ai/get-api-key?utm_source=yt-dlp&utm_medium=readme). `yt-dlp -v` then lists
 `Extractor Plugins: suprsonic (YoutubeIE), ...`.
 
-For the standalone yt-dlp program, put
-[the wheel](https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest) in one of
-[yt-dlp's plugin folders](https://github.com/yt-dlp/yt-dlp#installing-plugins) instead, for example
-`~/.config/yt-dlp/plugins/`.
+For the standalone yt-dlp program, put the plugin in its plugin folder instead:
+
+```bash
+mkdir -p ~/.config/yt-dlp/plugins
+curl -L -o ~/.config/yt-dlp/plugins/yt-dlp-suprsonic.zip \
+  https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
+```
 
 ## In Python
 
@@ -48,7 +51,38 @@ with yt_dlp.YoutubeDL({'format': 'bv*[height<=1080]+ba/b'}) as ydl:
     ydl.download(['https://www.youtube.com/watch?v=aqz-KE-bpKQ'])
 ```
 
-In a Dockerfile: `RUN pip install yt-dlp yt-dlp-suprsonic`, with `SUPRSONIC_API_KEY` in the environment.
+## In Docker
+
+An image with the newest yt-dlp, rebuilt every morning, for amd64 and arm64. FFmpeg, Deno, curl_cffi and this plugin are inside:
+
+```bash
+docker run --rm -u "$(id -u)" -v "$PWD:/downloads" -e SUPRSONIC_API_KEY \
+  ghcr.io/founden-bot/yt-dlp-suprsonic "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+In an image of your own: `RUN pip install yt-dlp yt-dlp-suprsonic`, with `SUPRSONIC_API_KEY` in the environment.
+
+## In an app that has yt-dlp inside
+
+yt-dlp also looks for plugins in `/etc/yt-dlp/plugins/`, so an app that runs it in a container takes the plugin as one file.
+[MeTube](https://github.com/alexta69/metube), for example, with
+[the zip](https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip) beside your
+`docker-compose.yml`:
+
+```yaml
+services:
+  metube:
+    image: ghcr.io/alexta69/metube
+    ports: ["8081:8081"]
+    environment:
+      SUPRSONIC_API_KEY: ${SUPRSONIC_API_KEY}
+    volumes:
+      - ./downloads:/downloads
+      - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
+```
+
+[A workflow here](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/metube.yml) starts MeTube on a cloud machine
+without and with the plugin: YouTube refuses the video to the first, and the second saves it.
 
 ## What it costs
 
