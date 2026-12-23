@@ -1,0 +1,47 @@
+name: Docker image
+
+# ghcr.io/founden-bot/yt-dlp-suprsonic: the newest yt-dlp every morning, for amd64 and arm64.
+
+on:
+  push:
+    branches: [main]
+    paths: [Dockerfile, "yt_dlp_plugins/**", pyproject.toml, .github/workflows/docker.yml]
+  schedule:
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/founden-bot/yt-dlp-suprsonic
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q build && python -m build --wheel
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Built and tried for this machine first: an image whose yt-dlp does not start, or misses a part, is never pushed.
+      - run: |
+          docker build -q -t tried . && VERSION=$(docker run --rm tried --version) && echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker run --rm tried -v --simulate "https://www.youtube.com/watch?v=dQw4w9WgXcQ" > said.txt 2>&1 || true
+          grep -E "exe versions|Extractor Plugins|JS runtimes|Optional libraries" said.txt
+          grep -q "suprsonic (YoutubeIE)" said.txt && grep -q "JS runtimes: deno" said.txt && grep -q "exe versions: ffmpeg" said.txt
+      - run: >
+          docker buildx build --push --platform linux/amd64,linux/arm64
+          --label org.opencontainers.image.source=https://github.com/founden-bot/yt-dlp-suprsonic
+          --label "org.opencontainers.image.description=yt-dlp for servers: FFmpeg, Deno and a plugin that fetches a video through Suprsonic when YouTube refuses the machine"
+          --label org.opencontainers.image.licenses=MIT
+          -t $IMAGE:latest -t $IMAGE:$VERSION .

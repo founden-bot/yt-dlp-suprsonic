@@ -1,6 +1,7 @@
 name: Release files
 
-# The wheel beside every release, for the standalone yt-dlp program: it goes in one of yt-dlp's plugin folders as it is.
+# The plugin beside every release as one file, yt-dlp-suprsonic.zip, under an address that never changes: it goes as it is
+# in one of yt-dlp's plugin folders, for the standalone program and for apps that have yt-dlp inside.
 
 on:
   release:
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install -q build && python -m build && gh release upload "$TAG" dist/* --clobber
+      - run: pip install -q build && python -m build && cp dist/*.whl dist/yt-dlp-suprsonic.zip && gh release upload "$TAG" dist/* --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
