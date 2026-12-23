@@ -121,9 +121,9 @@ def with_suprsonic(extractor):
             try:
                 return {**info, **self._suprsonic_video(url, video_id, info, refusal)}
             except Unreachable as error:
+                # The first refusal stays the cause, and out of the message: yt-dlp would add it there whole.
                 raise ExtractorError(
-                    f'{refusal}. {error}' if refusal else str(error), expected=True, video_id=video_id,
-                    cause=original) from original
+                    f'{refusal}. {error}' if refusal else str(error), expected=True, video_id=video_id) from original
 
         def _suprsonic_file_refused(self, info):
             """Whether the site answers 403 to the file yt-dlp is about to download, which it can do after it let yt-dlp
