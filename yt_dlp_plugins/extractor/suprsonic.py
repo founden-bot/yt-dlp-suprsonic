@@ -1,9 +1,9 @@
 """A yt-dlp plugin: when a site blocks this machine, the file comes through Suprsonic instead.
 
 yt-dlp works as before. Only when YouTube, TikTok, Instagram, Facebook, X or Vimeo refuses it ("Sign in to confirm
-you're not a bot", a blocked address, a login page), the plugin asks Suprsonic's API (https://suprsonic.ai) for the
-same video and hands yt-dlp the finished file, with the title, uploader and dates yt-dlp could still read itself. The
-quality is the one your own -f and -S ask for. A video that does not arrive costs nothing.
+you're not a bot", a blocked address, a login page, a file that answers 403), the plugin asks Suprsonic's API
+(https://suprsonic.ai) for the same video and hands yt-dlp the finished file, with the title, uploader and dates yt-dlp
+could still read itself. The quality is the one your own -f and -S ask for. A video that does not arrive costs nothing.
 
 The API key is read from SUPRSONIC_API_KEY, or from --extractor-args "suprsonic:api_key=...". See the README for the
 other settings (mode, quality, max_credits).
@@ -19,9 +19,17 @@ from yt_dlp.extractor.tiktok import TikTokIE
 from yt_dlp.extractor.twitter import TwitterIE
 from yt_dlp.extractor.vimeo import VimeoIE
 from yt_dlp.extractor.youtube import YoutubeIE
-from yt_dlp.utils import ExtractorError, UserNotLive, float_or_none, int_or_none, url_or_none
+from yt_dlp.networking import Request
+from yt_dlp.utils import (
+    ExtractorError,
+    UserNotLive,
+    determine_protocol,
+    float_or_none,
+    int_or_none,
+    url_or_none,
+)
 
-__version__ = '0.1.0'
+__version__ = '0.1.1'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source=yt-dlp&utm_medium=plugin'
@@ -100,7 +108,9 @@ def with_suprsonic(extractor):
                 finally:
                     self._suprsonic_refusal = None
                 if info.get('entries') or (playable(info['formats']) if 'formats' in info else not refusals):
-                    return info
+                    if not self._suprsonic_file_refused(info):
+                        return info
+                    refusals.append(f'{info["id"]}: the site let yt-dlp read the video and refused its file (HTTP Error 403)')
                 original = refusals[-1] if refusals else 'Only images are available for this video'
                 if not isinstance(original, ExtractorError):
                     original = ExtractorError(original, expected=True, video_id=info.get('id'))
@@ -115,7 +125,46 @@ def with_suprsonic(extractor):
                     f'{refusal}. {error}' if refusal else str(error), expected=True, video_id=video_id,
                     cause=original) from original
 
+        def _suprsonic_file_refused(self, info):
+            """Whether the site answers 403 to the file yt-dlp is about to download, which it can do after it let yt-dlp
+            read the video. Only its first byte is asked for."""
+            params = self._downloader.params
+            if not info.get('formats') or params.get('simulate') or params.get('skip_download') or params.get('listformats'):
+                return False
+            try:
+                chosen = self._suprsonic_chosen(
+                    [dict(part) for part in info['formats']], self._downloader._default_format_spec(info))
+            except Exception:  # what cannot be chosen here is yt-dlp's own to report
+                return False
+            for part in chosen:
+                if part.get('protocol') not in ('http', 'https') or not part.get('url'):
+                    continue
+                # YouTube says from when its files may be fetched, and answers 403 before: yt-dlp waits for it as well.
+                time.sleep(max(0, (part.get('available_at') or 0) - time.time()))
+                answer = self._request_webpage(
+                    Request(part['url'], headers={**(part.get('http_headers') or {}), 'Range': 'bytes=0-0'}),
+                    info.get('id'), note=False, errnote=False, expected_status=403)
+                if answer:
+                    answer.close()
+                if answer and answer.status == 403:
+                    return True
+            return False
+
         # The file
+
+        def _suprsonic_chosen(self, formats, unless_told='best'):
+            """The files the user's own -f and -S take of these: one, or its picture and its sound apart."""
+            info = {'id': '', 'formats': formats}
+            self._downloader.sort_formats(info)
+            selector = self._downloader.format_selector
+            if selector in (None, '-'):
+                selector = self._downloader.build_format_selector(unless_told)
+            for part in formats:
+                part['protocol'] = determine_protocol(part)
+            return [part for pick in selector({
+                'formats': info['formats'], 'incomplete_formats': False,
+                'has_merged_format': any('none' not in (f.get('vcodec'), f.get('acodec')) for f in formats),
+            }) for part in (pick.get('requested_formats') or [pick])]
 
         def _suprsonic_video(self, url, video_id, info, refusal):
             title = info.get('title') or video_id
@@ -170,13 +219,11 @@ def with_suprsonic(extractor):
             }
 
         def _suprsonic_offers(self, url):
-            """Every file the API can be asked for, ranked the way yt-dlp ranks formats (-S included), best last."""
+            """Every file the API can be asked for."""
             offers = [audio(url)]
             for quality, height in QUALITIES.items():
                 offers += [merged(quality, height, url), *halves(quality, height, url)]
-            info = {'id': '', 'formats': offers}
-            self._downloader.sort_formats(info)
-            return info['formats']
+            return offers
 
         def _suprsonic_choice(self, url):
             """What the user's own -f and -S take of those files: (mp4 or m4a, quality, as two halves)."""
@@ -187,12 +234,7 @@ def with_suprsonic(extractor):
             if fixed:
                 offers = [o for o in offers if o['vcodec'] == 'none' and o['format_id'] == 'suprsonic-audio'
                           or f'suprsonic-{fixed}' in o['format_id']]
-            selector = ydl.format_selector
-            if selector in (None, '-'):
-                selector = ydl.build_format_selector('best')
-            chosen = [part for pick in selector({
-                'formats': offers, 'has_merged_format': True, 'incomplete_formats': False,
-            }) for part in (pick.get('requested_formats') or [pick])]
+            chosen = self._suprsonic_chosen(offers)
             if not chosen:
                 raise Unreachable(
                     f'Suprsonic has no file that fits your format choice ({ydl.params.get("format")}): it delivers one '

@@ -49,6 +49,8 @@ def ask(video, extra):
         if not done.returncode and any(f.stat().st_size for f in Path(folder).iterdir()):
             return 'arrived'
     said = ' '.join(line for line in done.stderr.splitlines() if line.startswith('ERROR'))
+    if 'suprsonic:mode=never' not in extra:
+        print(f'The plugin did not deliver {video}:', done.stdout[-1500:], done.stderr[-1500:])
     for known in ('not a bot', 'rate-limited by YouTube', 'HTTP Error 403', 'Requested format is not available'):
         if known in said:
             return known

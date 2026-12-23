@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yt-dlp-suprsonic"
-version = "0.1.0"
+version = "0.1.1"
 description = "yt-dlp plugin for servers that YouTube blocks: when a site answers \"Sign in to confirm you're not a bot\", the video comes through Suprsonic's API instead. YouTube, TikTok, Instagram, Facebook, X and Vimeo."
 readme = "README.md"
 license = "MIT"

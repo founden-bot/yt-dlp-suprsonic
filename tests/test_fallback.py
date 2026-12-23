@@ -29,7 +29,7 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(answer).encode() if isinstance(answer, dict) else answer)
 
     def do_GET(self):
-        self.send_response(200)
+        self.send_response(403 if self.path == '/403' else 200)
         self.send_header('Content-Length', str(len(FILE)))
         self.end_headers()
         self.wfile.write(FILE)
@@ -211,3 +211,17 @@ def test_yt_dlp_loads_it_for_the_sites_that_block_servers():
     for name in ('YoutubeIE', 'TikTokIE', 'InstagramIE', 'FacebookIE', 'TwitterIE', 'VimeoIE'):
         assert 'suprsonic' in names[name]
     assert youtube.YoutubeIE.ie_key() == 'Youtube'
+
+
+def test_a_file_the_site_refuses_after_the_page_is_fetched_too(api, tmp_path):
+    def own(*formats):
+        return {'formats': [{'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'mp4a', 'format_id': path, 'url': f'{api.base}/{path}'}
+                            for path in formats]}
+    api.answers = [done(api)]
+    info = run(own('403'), tmp_path, download=True)
+    assert info['format_id'] == 'suprsonic-best' and (tmp_path / 'abc.mp4').read_bytes() == FILE
+    assert info['title'] == 'Title of the site' and len(api.asked) == 1
+    # The file that is about to be downloaded decides, not another one of the video.
+    assert run(own('403', 'open'), tmp_path, download=True)['format_id'] == 'open'
+    assert run(own('open', '403'), tmp_path, download=True, format='open')['format_id'] == 'open'
+    assert len(api.asked) == 1

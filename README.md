@@ -70,7 +70,7 @@ All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or 
 
 | Name | What it does |
 |---|---|
-| `mode` | `fallback` (default) asks Suprsonic only after the site refused. `always` asks it first: for a server where YouTube lets yt-dlp read the page and then answers `HTTP Error 403: Forbidden` to the download. `never` turns it off. |
+| `mode` | `fallback` (default) asks Suprsonic only after the site refused: the page, or the file with `HTTP Error 403: Forbidden`. `always` asks it first, which saves the refused attempt where you know the site is blocked. `never` turns it off. |
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
 | `api_key` | The key, when it is not in `SUPRSONIC_API_KEY`. |
@@ -89,9 +89,12 @@ are yt-dlp's own work: they are there when the site let it read them.
 - **On your own computer, usually not.** Homes are rarely blocked. Update yt-dlp first (`pip install -U "yt-dlp[default]"`).
 - **Cookies** of a signed-in account work for a while. yt-dlp's own wiki warns that YouTube can ban an account used this way,
   and on a server they stop working within days.
-- **A PO token provider** such as [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) is
-  free and can be enough when your address is not blocked itself. It runs beside this plugin: when it works, Suprsonic is
-  not asked.
+- **Another player client, `--impersonate`, a PO token provider**: free, and worth trying where YouTube only asks for a token.
+  Where it refuses the address itself they change nothing. We
+  [measured it](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/usual-fixes.yml) on GitHub's cloud
+  machines on 23 December 2026: of 8 videos yt-dlp got 1 by itself, and the same 1 with each of nine such settings,
+  [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) included. The plugin runs beside a
+  provider: when that works, Suprsonic is not asked.
 - **Residential proxies** work, at $4 to $8 per GB. Worth it at large volumes of small files.
 
 This plugin is for when you want the file and none of that to look after.
