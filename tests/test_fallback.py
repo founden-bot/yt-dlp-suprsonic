@@ -293,3 +293,32 @@ with ThreadPoolExecutor(len(LINKS)) as pool:
 """
     runs = [subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE, text=True) for _ in range(3)]
     assert [run.communicate(timeout=60)[0].strip() for run in runs] == ["True"] * 3
+
+
+def test_a_second_thread_loading_plugins_leaves_yt_dlp_all_its_sites():
+    """yt-dlp puts a copy of its list of sites in the list's place when it loads plugins. A thread that made its copy
+    before another filled the list would leave every later download with almost none."""
+    program = """
+import threading
+import yt_dlp
+from yt_dlp import plugins
+from yt_dlp.globals import extractors
+copy, copied, go = plugins.merge_dicts, threading.Event(), threading.Event()
+
+def merge_dicts(*lists):
+    made = copy(*lists)
+    if threading.current_thread() is late and lists[1] is extractors.value:
+        copied.set()
+        go.wait(8)
+    return made
+
+plugins.merge_dicts = merge_dicts
+late = threading.Thread(target=plugins.load_all_plugins)
+late.start()
+copied.wait(8)
+yt_dlp.YoutubeDL({'quiet': True})
+go.set()
+late.join()
+print(len(yt_dlp.YoutubeDL({'quiet': True})._ies) > 1000)
+"""
+    assert subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=60).stdout.strip() == "True"

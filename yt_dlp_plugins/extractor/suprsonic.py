@@ -14,6 +14,7 @@ import os
 import time
 from collections import ChainMap
 
+from yt_dlp.extractor import import_extractors
 from yt_dlp.extractor.facebook import FacebookIE
 from yt_dlp.extractor.instagram import InstagramIE
 from yt_dlp.extractor.tiktok import TikTokIE
@@ -31,7 +32,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.7'
+__version__ = '0.1.8'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
@@ -44,6 +45,10 @@ LONGEST_WAIT = 20 * 60
 # The API holds a request open while it makes the file and answers within 90 seconds. yt-dlp's own patience with a silent
 # host is 20 seconds, which would hang up on every video that takes longer.
 ANSWERS_WITHIN = 150
+
+# yt-dlp fills its list of sites on first use, and puts a copy of that list in its place whenever a thread loads plugins.
+# Downloads that start together could so be left with a copy made before the list was filled. Filled here, it never is.
+import_extractors()
 
 
 class Unreachable(Exception):
