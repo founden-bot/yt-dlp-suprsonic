@@ -104,7 +104,7 @@ All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or 
 
 | Name | What it does |
 |---|---|
-| `mode` | `fallback` (default) asks Suprsonic only after the site refused: the page, or the file with `HTTP Error 403: Forbidden`. `always` asks it first, which saves the refused attempt where you know the site is blocked. `never` turns it off. |
+| `mode` | `fallback` (default) asks Suprsonic only after the site refused: the page, or the file, with `HTTP Error 403: Forbidden` or a few bytes in its place. `always` asks it first, which saves the refused attempt where you know the site is blocked. `never` turns it off. |
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
 | `api_key` | The key, when it is not in `SUPRSONIC_API_KEY`. |

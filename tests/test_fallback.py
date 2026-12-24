@@ -32,7 +32,15 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(answer).encode() if isinstance(answer, dict) else answer)
 
     def do_GET(self):
-        self.send_response(403 if self.path == '/403' else 200)
+        if self.path.startswith('/stand-in'):
+            self.send_response(206)
+            self.send_header('Content-Range', 'bytes 0-0/20')
+            self.send_header('Content-Length', '1')
+            self.end_headers()
+            self.wfile.write(b'B')
+            return
+        wants_the_page = self.path == '/from-the-page' and self.headers['Referer'] != 'https://site.test/abc'
+        self.send_response(403 if self.path == '/403' or wants_the_page else 200)
         self.send_header('Content-Length', str(len(FILE)))
         self.end_headers()
         self.wfile.write(FILE)
@@ -235,6 +243,32 @@ def test_a_file_the_site_refuses_after_the_page_is_fetched_too(api, tmp_path):
     assert run(own('403', 'open'), tmp_path, download=True)['format_id'] == 'open'
     assert run(own('open', '403'), tmp_path, download=True, format='open')['format_id'] == 'open'
     assert len(api.asked) == 1
+
+
+def test_a_file_is_asked_for_the_way_yt_dlp_asks(api, tmp_path):
+    """TikTok gives a file only to who comes from the video's page, which yt-dlp is told once for all its files."""
+    own = {'http_headers': {'Referer': 'https://site.test/abc'}, 'formats': [
+        {'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'mp4a', 'format_id': 'own', 'url': f'{api.base}/from-the-page'}]}
+    assert run(own, tmp_path, download=True)['format_id'] == 'own'
+    assert (tmp_path / 'abc.mp4').read_bytes() == FILE and api.asked == []
+
+
+def test_a_stand_in_for_the_file_is_not_the_video(api, tmp_path):
+    """One of the two hosts TikTok names for a file of 2.9 MB gave 20 bytes, and yt-dlp calls that a finished download."""
+    def own(*formats):
+        return {'formats': [{'ext': 'mp4', 'vcodec': 'avc1', 'acodec': 'mp4a', 'filesize': 2_953_029, 'url': f'{api.base}/{path}'}
+                            for path in formats]}
+    # Another of the video's files comes whole, so it is taken and nothing is paid.
+    info = run(own('open', 'stand-in-0', 'stand-in-1'), tmp_path, download=True)
+    assert info['url'] == f'{api.base}/open' and (tmp_path / 'abc.mp4').read_bytes() == FILE
+    assert api.asked == []
+    # Without another, it is a refusal like any other.
+    (tmp_path / 'abc.mp4').unlink()
+    api.answers = [done(api)]
+    assert run(own('stand-in-0', 'stand-in-1'), tmp_path, download=True)['format_id'] == 'suprsonic-best'
+    assert (tmp_path / 'abc.mp4').read_bytes() == FILE and len(api.asked) == 1
+    with pytest.raises(DownloadError, match='gave a stand-in of 20 bytes for its file. Not fetched through Suprsonic'):
+        run(own('stand-in-0'), tmp_path, download=True, args={'max_credits': ['0']})
 
 
 def test_downloads_that_start_together():

@@ -12,6 +12,7 @@ other settings (mode, quality, max_credits).
 import json
 import os
 import time
+from collections import ChainMap
 
 from yt_dlp.extractor.facebook import FacebookIE
 from yt_dlp.extractor.instagram import InstagramIE
@@ -30,7 +31,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.5'
+__version__ = '0.1.7'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
@@ -121,9 +122,10 @@ def with_suprsonic(extractor):
                 finally:
                     self._suprsonic_refusal = None
                 if info.get('entries') or (playable(info['formats']) if 'formats' in info else not refusals):
-                    if not self._suprsonic_file_refused(info):
+                    refused = self._suprsonic_file_refused(info)
+                    if not refused:
                         return info
-                    refusals.append(f'{info["id"]}: the site let yt-dlp read the video and refused its file (HTTP Error 403)')
+                    refusals.append(f'{info["id"]}: the site let yt-dlp read the video and {refused}')
                 original = refusals[-1] if refusals else 'Only images are available for this video'
                 if not isinstance(original, ExtractorError):
                     original = ExtractorError(original, expected=True, video_id=info.get('id'))
@@ -139,29 +141,48 @@ def with_suprsonic(extractor):
                     f'{refusal}. {error}' if refusal else str(error), expected=True, video_id=video_id) from original
 
         def _suprsonic_file_refused(self, info):
-            """Whether the site answers 403 to the file yt-dlp is about to download, which it can do after it let yt-dlp
-            read the video. Only its first byte is asked for."""
+            """What the site did instead of giving the file yt-dlp is about to download, after it let yt-dlp read the
+            video, or None when it gives one. Only the first byte is asked for.
+
+            It can answer 403. And it can give a stand-in: one of the two hosts TikTok names for a file of 2.9 MB gave
+            20 bytes, and yt-dlp calls that a finished download. A stand-in is taken out of the video's files, so yt-dlp
+            takes the next that fits the user's choice, which the site often gives whole."""
             params = self._downloader.params
             if not info.get('formats') or params.get('simulate') or params.get('skip_download') or params.get('listformats'):
-                return False
-            try:
-                chosen = self._suprsonic_chosen(
-                    [dict(part) for part in info['formats']], self._downloader._default_format_spec(info))
-            except Exception:  # what cannot be chosen here is yt-dlp's own to report
-                return False
-            for part in chosen:
-                if part.get('protocol') not in ('http', 'https') or not part.get('url'):
-                    continue
-                # YouTube says from when its files may be fetched, and answers 403 before: yt-dlp waits for it as well.
-                time.sleep(max(0, (part.get('available_at') or 0) - time.time()))
-                answer = self._request_webpage(
-                    Request(part['url'], headers={**(part.get('http_headers') or {}), 'Range': 'bytes=0-0'}),
-                    info.get('id'), note=False, errnote=False, expected_status=403)
-                if answer:
+                return None
+            refused = None
+            while True:
+                try:
+                    chosen = self._suprsonic_chosen(
+                        [dict(part) for part in info['formats']], self._downloader._default_format_spec(info))
+                except Exception:  # what cannot be chosen here is yt-dlp's own to report
+                    return refused
+                if not chosen:
+                    return refused
+                stand_ins = set()
+                for part in chosen:
+                    if part.get('protocol') not in ('http', 'https') or not part.get('url'):
+                        continue
+                    # YouTube says from when its files may be fetched, and answers 403 before: yt-dlp waits for it as well.
+                    time.sleep(max(0, (part.get('available_at') or 0) - time.time()))
+                    # yt-dlp's own headers and cookies for this file: what a site asks for with every file of a video (for
+                    # TikTok the page it is on) stands beside the files, not in each.
+                    headers = self._downloader._calc_headers(ChainMap(part, info), load_cookies=True)
+                    answer = self._request_webpage(
+                        Request(part['url'], headers={**headers, 'Range': 'bytes=0-0'}),
+                        info.get('id'), note=False, errnote=False, expected_status=403)
+                    if not answer:
+                        continue
+                    whole = int_or_none((answer.headers.get('Content-Range') or '').rpartition('/')[2])
                     answer.close()
-                if answer and answer.status == 403:
-                    return True
-            return False
+                    if answer.status == 403:
+                        return 'refused its file (HTTP Error 403)'
+                    if whole is not None and part.get('filesize') and whole * 2 < part['filesize']:
+                        refused = f'gave a stand-in of {whole} bytes for its file'
+                        stand_ins.add(part['url'])
+                if not stand_ins:
+                    return None
+                info['formats'] = [part for part in info['formats'] if part.get('url') not in stand_ins]
 
         # The file
 
