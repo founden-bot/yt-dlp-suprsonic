@@ -1,6 +1,8 @@
 """The plugin against a stand-in for the API and an extractor a site refuses: no network, no key, no credits."""
 
 import json
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -18,11 +20,12 @@ FILE = b'0' * 2048
 
 
 class Api(BaseHTTPRequestHandler):
-    answers, asked = [], []
+    answers, asked, holds = [], [], 0
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         self.asked.append({**body, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
+        threading.Event().wait(self.holds)
         status, answer = self.answers.pop(0)
         self.send_response(status)
         self.end_headers()
@@ -46,7 +49,7 @@ def api(monkeypatch):
     monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
     monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
     monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
-    Api.answers, Api.asked = [], []
+    Api.answers, Api.asked, Api.holds = [], [], 0
     Api.base = base
     yield Api
     server.shutdown()
@@ -99,6 +102,13 @@ def test_a_refused_video_is_fetched_and_keeps_what_the_site_told(api):
     assert info['url'] == f'{api.base}/file'
     assert api.asked[0]['url'] == 'https://site.test/abc' and api.asked[0]['format'] == 'mp4'
     assert api.asked[0]['key'] == 'Bearer omk_test' and api.asked[0]['agent'].startswith('yt-dlp-suprsonic/')
+
+
+def test_a_file_that_takes_a_while_to_make_is_waited_for(api):
+    """The API keeps the request open while it works, for longer than yt-dlp waits for a silent host."""
+    api.answers, api.holds = [done(api), done(api, credits=0)], 2
+    assert run(BLOCKED, socket_timeout=1)['height'] == 720
+    assert len(api.asked) == 1
 
 
 def test_an_extractor_that_stops_and_one_that_has_only_images_are_refusals_too(api):
@@ -225,3 +235,27 @@ def test_a_file_the_site_refuses_after_the_page_is_fetched_too(api, tmp_path):
     assert run(own('403', 'open'), tmp_path, download=True)['format_id'] == 'open'
     assert run(own('open', '403'), tmp_path, download=True, format='open')['format_id'] == 'open'
     assert len(api.asked) == 1
+
+
+def test_downloads_that_start_together():
+    """Every site keeps its own reader when several downloads are the first thing a program does, at the same moment."""
+    program = """
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+import yt_dlp
+LINKS = {"https://www.youtube.com/watch?v=jNQXAC9IVRw": "Youtube", "https://www.tiktok.com/@a/video/6718335390845095173": "TikTok",
+         "https://x.com/a/status/1845442658397049011": "Twitter", "https://vimeo.com/76979871": "Vimeo",
+         "https://www.facebook.com/facebook/videos/10153231379946729/": "Facebook", "https://www.instagram.com/reel/Dgp13DsOpLr/": "Instagram"}
+together = Barrier(len(LINKS))
+
+def reader(link):
+    together.wait()
+    with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+        key = next(key for key, ie in ydl._ies.items() if ie.suitable(link))
+        return ydl.get_info_extractor(key).IE_NAME.lower()
+
+with ThreadPoolExecutor(len(LINKS)) as pool:
+    print(all(name == f"{site.lower()}+suprsonic" for name, site in zip(pool.map(reader, LINKS), LINKS.values())))
+"""
+    runs = [subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE, text=True) for _ in range(3)]
+    assert [run.communicate(timeout=60)[0].strip() for run in runs] == ["True"] * 3

@@ -19,6 +19,7 @@ from yt_dlp.extractor.tiktok import TikTokIE
 from yt_dlp.extractor.twitter import TwitterIE
 from yt_dlp.extractor.vimeo import VimeoIE
 from yt_dlp.extractor.youtube import YoutubeIE
+from yt_dlp.globals import plugin_ies_overrides
 from yt_dlp.networking import Request
 from yt_dlp.utils import (
     ExtractorError,
@@ -29,7 +30,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.2'
+__version__ = '0.1.4'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
@@ -39,6 +40,9 @@ CREDITS = {'mp4': 3, AUDIO: 2}
 QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
 # How long a file may take to be made: the API reads videos of up to three hours and answers "processing" meanwhile.
 LONGEST_WAIT = 20 * 60
+# The API holds a request open while it makes the file and answers within 90 seconds. yt-dlp's own patience with a silent
+# host is 20 seconds, which would hang up on every video that takes longer.
+ANSWERS_WITHIN = 150
 
 
 class Unreachable(Exception):
@@ -263,10 +267,10 @@ def with_suprsonic(extractor):
             until, failures = time.monotonic() + LONGEST_WAIT, 0
             while True:
                 answer = self._download_json(
-                    API, video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True,
-                    data=json.dumps(body).encode(), headers={
+                    Request(API, data=json.dumps(body).encode(), extensions={'timeout': ANSWERS_WITHIN}, headers={
                         'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
-                        'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))})
+                        'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))}),
+                    video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True)
                 answer = answer if isinstance(answer, dict) else {}
                 data, error = answer.get('data') or {}, answer.get('error') or {}
                 if answer.get('success') and data.get('status') != 'processing':
@@ -300,6 +304,10 @@ def with_suprsonic(extractor):
                 return f'Suprsonic refused the API key: {said}'
             return f'Suprsonic could not fetch it either, so nothing was charged: {said}'
 
+    # Two threads that start yt-dlp at the same moment load this file twice, and yt-dlp registers only the first class made
+    # for a site. The second would then answer for that site under a name yt-dlp does not know, so the first is used.
+    if getattr(PluginIE, 'PLUGIN_NAME', None) is None:
+        return next(made for made in plugin_ies_overrides.value[extractor] if made.PLUGIN_NAME == 'suprsonic')
     return PluginIE
 
 
