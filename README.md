@@ -108,6 +108,7 @@ All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or 
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
 | `api_key` | The key, when it is not in `SUPRSONIC_API_KEY`. |
+| `via` | For a program that runs yt-dlp: its own name and version, such as `my-app/1.0`, sent along with the key. |
 
 ## Which sites
 
@@ -151,6 +152,9 @@ yt-dlp 2026.12.12, three such machines gave the same answers:
 ## Good to know
 
 - The address of a refused video is sent to Suprsonic, with your key. Nothing else is.
+- A list of links rather than a yt-dlp command? [bulk-video-downloader](https://github.com/founden-bot/bulk-video-downloader)
+  takes a text file or a CSV. Downloads inside your own app? [video-download-api](https://github.com/founden-bot/video-download-api)
+  is a small server that answers with the file. Both run on yt-dlp and this plugin.
 - Download only what you have the right to. The sites' own terms apply to you as they do with yt-dlp.
 - Not affiliated with the yt-dlp project. Made by [Suprsonic](https://suprsonic.ai/?utm_source=yt-dlp&utm_medium=readme);
   questions to support@suprsonic.ai or the [issues](https://github.com/founden-bot/yt-dlp-suprsonic/issues).

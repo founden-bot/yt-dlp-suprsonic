@@ -29,10 +29,10 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.1'
+__version__ = '0.1.2'
 
 API = 'https://suprsonic.ai/v1/video/download'
-KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source=yt-dlp&utm_medium=plugin'
+KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
 AUDIO = 'm4a'
 CREDITS = {'mp4': 3, AUDIO: 2}
 # What the API can be asked for, and the height each stands for when the user's own format choice is read.
@@ -42,7 +42,12 @@ LONGEST_WAIT = 20 * 60
 
 
 class Unreachable(Exception):
-    """The API gave no usable answer."""
+    """The API gave no usable answer. A program that runs yt-dlp reads why in `reason` (no_key, no_credits, limit,
+    failed) and, where a page settles it, that page in `link`: yt-dlp keeps this error as its DownloadError's exc_info."""
+
+    def __init__(self, message, reason='failed', link=None):
+        super().__init__(message)
+        self.reason, self.link = reason, link
 
 
 def merged(quality, height, url, **fields):
@@ -80,6 +85,10 @@ def with_suprsonic(extractor):
 
         def _suprsonic_setting(self, name, default=None):
             return (self._configuration_arg(name, [default], ie_key='suprsonic', casesense=True) or [default])[0]
+
+        def _suprsonic_via(self):
+            """The program that runs yt-dlp, as "name/version", when it says who it is."""
+            return ''.join(c for c in self._suprsonic_setting('via') or '' if c.isalnum() or c in '-._/')[:60]
 
         def _suprsonic_key(self):
             return (self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or '').strip()
@@ -181,13 +190,15 @@ def with_suprsonic(extractor):
             wanted, quality, in_halves = self._suprsonic_choice(url)
             key = self._suprsonic_key()
             if not key:
+                page = KEY_PAGE.format(self._suprsonic_via().partition('/')[0] or 'yt-dlp')
                 raise Unreachable(
-                    f'Suprsonic can fetch it: set SUPRSONIC_API_KEY to a key from {KEY_PAGE} (25 free credits, '
-                    f'{CREDITS[wanted]} a file)')
+                    f'Suprsonic can fetch it: set SUPRSONIC_API_KEY to a key from {page} (25 free credits, '
+                    f'{CREDITS[wanted]} a file)', 'no_key', page)
             limit = int_or_none(self._suprsonic_setting('max_credits'))
             spent = self._downloader.__dict__.setdefault('_suprsonic_spent', [])
             if limit is not None and sum(spent) + CREDITS[wanted] > limit:
-                raise Unreachable(f'Not fetched through Suprsonic: this run has used {sum(spent)} of its max_credits={limit}')
+                raise Unreachable(
+                    f'Not fetched through Suprsonic: this run has used {sum(spent)} of its max_credits={limit}', 'limit')
 
             self.to_screen(
                 f'{video_id}: {refusal + ". " if refusal else ""}Fetching it through Suprsonic '
@@ -255,7 +266,7 @@ def with_suprsonic(extractor):
                     API, video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True,
                     data=json.dumps(body).encode(), headers={
                         'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
-                        'User-Agent': f'yt-dlp-suprsonic/{__version__}'})
+                        'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))})
                 answer = answer if isinstance(answer, dict) else {}
                 data, error = answer.get('data') or {}, answer.get('error') or {}
                 if answer.get('success') and data.get('status') != 'processing':
@@ -268,7 +279,8 @@ def with_suprsonic(extractor):
                     pause = int_or_none(error.get('retry_after_seconds'), default=60)
                     self.to_screen(f'{video_id}: too many requests to Suprsonic in a minute, going on in {pause} seconds')
                 elif error:
-                    raise Unreachable(self._suprsonic_reason(error))
+                    link = error.get('payment_url')
+                    raise Unreachable(self._suprsonic_reason(error), 'no_credits' if link else 'failed', link)
                 else:
                     failures += 1
                     pause = 5 * failures
