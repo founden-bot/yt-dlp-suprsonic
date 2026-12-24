@@ -30,7 +30,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.4'
+__version__ = '0.1.5'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
@@ -222,9 +222,9 @@ def with_suprsonic(extractor):
                 formats = [merged(quality, height, link, **fields)]
                 if in_halves:
                     formats += halves(quality, height, link, **fields)
-            self.to_screen(
-                f'{video_id}: {"sound" if wanted == AUDIO else f"{height}p" if height else "file"} delivered'
-                f'{f", {data["filesize_mb"]} MB" if data.get("filesize_mb") else ""}, {credits} credits')
+            what = 'sound' if wanted == AUDIO else f'{height}p' if height else 'file'
+            weight = ', {} MB'.format(data['filesize_mb']) if data.get('filesize_mb') else ''
+            self.to_screen(f'{video_id}: {what} delivered{weight}, {credits} credits')
             return {
                 'id': video_id,
                 'title': info.get('title') or data.get('title') or video_id,
