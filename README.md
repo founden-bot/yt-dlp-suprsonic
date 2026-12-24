@@ -128,8 +128,9 @@ are yt-dlp's own work: they are there when the site let it read them.
   Where it refuses the address itself they change nothing. We
   [measured it](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/usual-fixes.yml) on GitHub's cloud
   machines on 23 December 2026: of 8 videos yt-dlp got 1 by itself, and the same 1 with each of nine such settings,
-  [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) included. The plugin runs beside a
-  provider: when that works, Suprsonic is not asked.
+  [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) included. What each gets now is in
+  [yt-dlp-fixes-tested](https://github.com/founden-bot/yt-dlp-fixes-tested), which tries them again every Monday. The plugin
+  runs beside a provider: when that works, Suprsonic is not asked.
 - **Residential proxies** work, at $4 to $8 per GB. Worth it at large volumes of small files.
 
 This plugin is for when you want the file and none of that to look after.
