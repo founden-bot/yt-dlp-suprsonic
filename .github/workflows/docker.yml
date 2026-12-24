@@ -1,6 +1,6 @@
 name: Docker image
 
-# ghcr.io/founden-bot/yt-dlp-suprsonic: the newest yt-dlp every morning, for amd64 and arm64.
+# ghcr.io/founden-bot/yt-dlp-suprsonic, and suprsonicai/yt-dlp-suprsonic on Docker Hub: the newest yt-dlp every morning, for amd64 and arm64.
 
 on:
   push:
@@ -16,6 +16,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/founden-bot/yt-dlp-suprsonic
+  HUB: docker.io/suprsonicai/yt-dlp-suprsonic
 
 jobs:
   image:
@@ -33,6 +34,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - uses: docker/login-action@v3
+        with:
+          username: suprsonicai
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       # Built and tried for this machine first: an image whose yt-dlp does not start, or misses a part, is never pushed.
       - run: |
           docker build -q -t tried . && VERSION=$(docker run --rm tried --version) && echo "VERSION=$VERSION" >> "$GITHUB_ENV"
@@ -44,4 +49,4 @@ jobs:
           --label org.opencontainers.image.source=https://github.com/founden-bot/yt-dlp-suprsonic
           --label "org.opencontainers.image.description=yt-dlp for servers: FFmpeg, Deno and a plugin that fetches a video through Suprsonic when YouTube refuses the machine"
           --label org.opencontainers.image.licenses=MIT
-          -t $IMAGE:latest -t $IMAGE:$VERSION .
+          -t $IMAGE:latest -t $IMAGE:$VERSION -t $HUB:latest -t $HUB:$VERSION .
