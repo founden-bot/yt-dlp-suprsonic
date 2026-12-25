@@ -9,6 +9,7 @@ The API key is read from SUPRSONIC_API_KEY, or from --extractor-args "suprsonic:
 other settings (mode, quality, max_credits).
 """
 
+import io
 import json
 import os
 import re
@@ -23,7 +24,9 @@ from yt_dlp.extractor.twitter import TwitterIE
 from yt_dlp.extractor.vimeo import VimeoIE
 from yt_dlp.extractor.youtube import YoutubeIE
 from yt_dlp.globals import plugin_ies_overrides
-from yt_dlp.networking import Request
+from yt_dlp.networking import Request, RequestHandler, Response
+from yt_dlp.networking.common import _REQUEST_HANDLERS, register_rh
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import (
     ExtractorError,
     UserNotLive,
@@ -60,6 +63,32 @@ class Unreachable(Exception):
     def __init__(self, message, reason='failed', link=None):
         super().__init__(message)
         self.reason, self.link = reason, link
+
+
+# The address of a file that could be had and has not been made, in the lists that cost nothing.
+ON_OFFER = 'suprsonic://on-offer'
+
+
+class SuprsonicOnOfferRH(RequestHandler):
+    """Answers for ON_OFFER. yt-dlp's look at whether a format is there (--check-formats) finds that it is. Saving it is
+    refused: a program that kept the list and downloads from it would save something else under the video's name."""
+
+    _SUPPORTED_URL_SCHEMES = ('suprsonic',)
+    _SUPPORTED_PROXY_SCHEMES = _SUPPORTED_FEATURES = None
+
+    def _check_extensions(self, extensions):
+        extensions.clear()
+
+    def _send(self, request):
+        first, _, last = (request.headers.get('Range') or '').removeprefix('bytes=').partition('-')
+        if first == '0' and last.isdigit():  # the first bytes only, which is how yt-dlp looks
+            return Response(io.BytesIO(bytes(int(last) + 1)), request.url, {})
+        raise HTTPError(Response(io.BytesIO(), request.url, {}, status=409, reason=(
+            'This list only says what Suprsonic can deliver. Ask yt-dlp for the video itself, by its link')))
+
+
+if SuprsonicOnOfferRH.RH_KEY not in _REQUEST_HANDLERS:
+    register_rh(SuprsonicOnOfferRH)
 
 
 def merged(quality, height, url, **fields):
@@ -235,11 +264,13 @@ def with_suprsonic(extractor):
             if params.get('listformats') or (
                     (params.get('simulate') or params.get('skip_download')) and not self._suprsonic_link_is_printed()):
                 # Nothing is downloaded, so nothing is fetched or charged: what could be, is listed.
-                offers = self._suprsonic_offers(url)
-                return {'id': video_id, 'title': title, 'formats': [
-                    offer for offer in offers if not (params.get('listformats') and offer.get('preference'))]}
+                # `epoch` is when a video was read, and yt-dlp's links are good for hours from then. These never were, so a
+                # program that comes back to download from this answer reads the video again.
+                return {'id': video_id, 'title': title, 'epoch': 1, 'formats': [
+                    offer for offer in self._suprsonic_offers()
+                    if not (params.get('listformats') and offer.get('preference'))]}
 
-            wanted, quality, in_halves = self._suprsonic_choice(url)
+            wanted, quality, in_halves = self._suprsonic_choice()
             key = self._suprsonic_key()
             if not key:
                 page = KEY_PAGE.format(self._suprsonic_via().partition('/')[0] or 'yt-dlp')
@@ -255,6 +286,8 @@ def with_suprsonic(extractor):
             self.to_screen(
                 f'{video_id}: {refusal + ". " if refusal else ""}Fetching it through Suprsonic '
                 f'({CREDITS[wanted]} credits if it arrives)')
+            if not url_or_none(url):  # yt-dlp also takes a YouTube video by its id alone
+                url = f'https://www.youtube.com/watch?v={video_id}'
             data, credits = self._suprsonic_file(
                 {'url': url, 'format': wanted, **({'quality': quality} if wanted == 'mp4' else {})}, video_id, key)
             spent.append(credits)
@@ -303,19 +336,20 @@ def with_suprsonic(extractor):
 
             return any(shown(what, 'one') != shown(what, 'another') for what in printed)
 
-        def _suprsonic_offers(self, url):
+        def _suprsonic_offers(self):
             """Every file the API can be asked for."""
-            offers = [audio(url)]
+            on_offer = {'url': ON_OFFER, 'protocol': 'https'}
+            offers = [audio(**on_offer)]
             for quality, height in QUALITIES.items():
-                offers += [merged(quality, height, url), *halves(quality, height, url)]
+                offers += [merged(quality, height, **on_offer), *halves(quality, height, **on_offer)]
             return offers
 
-        def _suprsonic_choice(self, url):
+        def _suprsonic_choice(self):
             """What the user's own -f and -S take of those files: (mp4 or m4a, quality, as two halves)."""
             fixed = self._suprsonic_setting('quality')
             if fixed and fixed not in QUALITIES:
                 raise Unreachable(f'suprsonic:quality takes {", ".join(QUALITIES)}, not {fixed!r}')
-            ydl, offers = self._downloader, self._suprsonic_offers(url)
+            ydl, offers = self._downloader, self._suprsonic_offers()
             if fixed:
                 offers = [o for o in offers if o['vcodec'] == 'none' and o['format_id'] == 'suprsonic-audio'
                           or f'suprsonic-{fixed}' in o['format_id']]

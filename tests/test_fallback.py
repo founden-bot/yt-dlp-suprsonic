@@ -162,20 +162,45 @@ def test_checking_formats_does_not_check_what_is_not_made_yet(api, checks):
     assert len(api.asked) == 1
 
 
-def test_a_refused_machine_still_tells_whose_video_it_is(monkeypatch):
+def test_a_list_of_what_could_be_had_is_never_saved_as_the_video(api, tmp_path):
+    """A program that asks for the details first, and downloads from that answer: it reads the video again, or it fails."""
+    for checks in (None, True, 'selected'):
+        info = run(BLOCKED, skip_download=True, check_formats=checks)
+        assert info['format_id'].startswith('suprsonic-') and info['epoch'] == 1
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'outtmpl': str(tmp_path / '%(id)s.%(ext)s'), 'retries': 0}) as ydl:
+        with pytest.raises(DownloadError, match='Ask yt-dlp for the video itself'):
+            ydl.process_ie_result(json.loads(json.dumps(ydl.sanitize_info(info))), download=True)
+    assert api.asked == [] and list(tmp_path.iterdir()) == []
+
+
+def refuse_like_youtube(monkeypatch):
     player = {'playabilityStatus': {'status': 'LOGIN_REQUIRED', 'reason': BLOCKED}}
     page = {'contents': {'twoColumnWatchNextResults': {'results': {'results': {'contents': [
-        {'videoPrimaryInfoRenderer': {'title': {'runs': [{'text': 'Me at the zoo'}]}}},
         {'videoSecondaryInfoRenderer': {'owner': {'videoOwnerRenderer': {
             'title': {'runs': [{'text': 'jawed'}]},
-            'navigationEndpoint': {'browseEndpoint': {'browseId': 'UC4QobU6STFB0P71PMvOGN5A'}}}}}}]}}}}}
+            'navigationEndpoint': {'browseEndpoint': {'browseId': 'UC4QobU6STFB0P71PMvOGN5A'}}}}}}]}}}},
+        'playerOverlays': {'playerOverlayRenderer': {'videoDetails': {'playerOverlayVideoDetailsRenderer': {
+            'title': {'simpleText': 'Me at the zoo'}}}}}}
     monkeypatch.setattr(suprsonic.SuprsonicYoutubeIE.__mro__[1], '_download_initial_webpage', lambda *_, **__: '<html>')
     monkeypatch.setattr(suprsonic.SuprsonicYoutubeIE.__mro__[1], '_extract_player_responses', lambda *_, **__: ([player], {}))
     monkeypatch.setattr(yt_dlp.extractor.youtube._base.YoutubeBaseInfoExtractor, 'extract_yt_initial_data', lambda *_, **__: page)
+
+
+def test_a_refused_machine_still_tells_whose_video_it_is(monkeypatch):
+    refuse_like_youtube(monkeypatch)
     with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'skip_download': True}) as ydl:
         info = ydl.extract_info('https://www.youtube.com/watch?v=jNQXAC9IVRw', download=False)
     assert (info['title'], info['channel'], info['channel_id']) == ('Me at the zoo', 'jawed', 'UC4QobU6STFB0P71PMvOGN5A')
     assert info['channel_url'] == 'https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A'
+
+
+def test_a_video_asked_for_by_its_id_alone(api, monkeypatch, tmp_path):
+    refuse_like_youtube(monkeypatch)
+    api.answers = [done(api)]
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'outtmpl': str(tmp_path / '%(id)s.%(ext)s')}) as ydl:
+        ydl.download(['jNQXAC9IVRw'])
+    assert api.asked[0]['url'] == 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
+    assert [file.name for file in tmp_path.iterdir()] == ['jNQXAC9IVRw.mp4']
 
 
 def test_a_strict_choice_of_two_halves_still_finds_its_formats(api):

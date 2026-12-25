@@ -25,7 +25,7 @@ jobs:
       - run: pip install -q build && python -m build --wheel && cp dist/*.whl yt-dlp-suprsonic.zip
       - run: bash tests/apps/run.sh ${{ matrix.app }}
         env:
-          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+          REAL_KEY: ${{ secrets.REAL_KEY }}
   told:
     runs-on: ubuntu-latest
     timeout-minutes: 5
