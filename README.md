@@ -90,7 +90,7 @@ video to the first, and the second saved it.
 | [Pinchflat](https://github.com/kieraneglin/pinchflat) | its one service | the same |
 | [TubeSync](https://github.com/meeb/tubesync) | its one service | the same |
 | [YTPTube](https://github.com/arabcoders/ytptube) | its one service | the same |
-| [ytdl-sub](https://github.com/jmbannon/ytdl-sub) | its one service, and `export SUPRSONIC_API_KEY=omk_...` above `ytdl-sub sub` in its `cron` file: not every timer passes the container's environment on | the same |
+| [ytdl-sub](https://github.com/jmbannon/ytdl-sub) | its one service | the same |
 
 Each video such a program saves through Suprsonic is a file you pay for, and a channel can hold thousands. Set how far back the
 program goes before you add one. The key is prepaid: when its credits are used up, videos are refused as before and nothing

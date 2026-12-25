@@ -10,10 +10,9 @@ __preset__:
 Jellyfin TV Show by Date:
   "jawed": "$CHANNEL"
 Y
-  # A timer can start its job without the container's environment, so its own file names the key as well.
+  # The timer's own line, and before it what the timer was given of the container's key.
   cat > "$OUT/config/cron" <<'C'
 echo "${SUPRSONIC_API_KEY:-none}" > /config/key-the-timer-saw
-export SUPRSONIC_API_KEY=stays-outside
 flock -n /tmp/one ytdl-sub sub
 C
   docker run -d --name app -e PUID="$(id -u)" -e PGID="$(id -g)" -e CRON_SCHEDULE='* * * * *' -v "$OUT/config:/config" \
