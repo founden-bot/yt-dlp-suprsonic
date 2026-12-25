@@ -26,3 +26,9 @@ jobs:
       - run: bash tests/apps/run.sh ${{ matrix.app }}
         env:
           SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+  told:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q -U yt-dlp . && for v in jNQXAC9IVRw aqz-KE-bpKQ; do python tests/apps/told.py "https://www.youtube.com/watch?v=$v"; done

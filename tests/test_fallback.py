@@ -146,6 +146,38 @@ def test_the_file_asked_for_is_the_one_the_users_own_choice_takes(api, choice, a
     assert (api.asked[0]['format'], api.asked[0].get('quality')) == asked
 
 
+@pytest.mark.parametrize('choice', [
+    'bv*+ba', 'bestvideo*+bestaudio', 'bv*[height<=1080]+ba', 'bv*[ext=mp4]+ba[ext=m4a]'])
+def test_a_choice_that_wants_a_sound_beside_the_picture_takes_the_whole_file(api, tmp_path, choice):
+    """These name no file that holds both, so without a sound in the list yt-dlp finds nothing, after the file was paid."""
+    api.answers = [done(api)]
+    assert run(BLOCKED, tmp_path, download=True, format=choice)['format_id'].count('+') == 0
+    assert [file.name for file in tmp_path.iterdir()] == ['abc.mp4']
+
+
+@pytest.mark.parametrize('checks', [True, 'selected'])
+def test_checking_formats_does_not_check_what_is_not_made_yet(api, checks):
+    api.answers = [done(api)]
+    assert run(BLOCKED, format='bv*+ba/b', check_formats=checks)['url'] == f'{api.base}/file'
+    assert len(api.asked) == 1
+
+
+def test_a_refused_machine_still_tells_whose_video_it_is(monkeypatch):
+    player = {'playabilityStatus': {'status': 'LOGIN_REQUIRED', 'reason': BLOCKED}}
+    page = {'contents': {'twoColumnWatchNextResults': {'results': {'results': {'contents': [
+        {'videoPrimaryInfoRenderer': {'title': {'runs': [{'text': 'Me at the zoo'}]}}},
+        {'videoSecondaryInfoRenderer': {'owner': {'videoOwnerRenderer': {
+            'title': {'runs': [{'text': 'jawed'}]},
+            'navigationEndpoint': {'browseEndpoint': {'browseId': 'UC4QobU6STFB0P71PMvOGN5A'}}}}}}]}}}}}
+    monkeypatch.setattr(suprsonic.SuprsonicYoutubeIE.__mro__[1], '_download_initial_webpage', lambda *_, **__: '<html>')
+    monkeypatch.setattr(suprsonic.SuprsonicYoutubeIE.__mro__[1], '_extract_player_responses', lambda *_, **__: ([player], {}))
+    monkeypatch.setattr(yt_dlp.extractor.youtube._base.YoutubeBaseInfoExtractor, 'extract_yt_initial_data', lambda *_, **__: page)
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'skip_download': True}) as ydl:
+        info = ydl.extract_info('https://www.youtube.com/watch?v=jNQXAC9IVRw', download=False)
+    assert (info['title'], info['channel'], info['channel_id']) == ('Me at the zoo', 'jawed', 'UC4QobU6STFB0P71PMvOGN5A')
+    assert info['channel_url'] == 'https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A'
+
+
 def test_a_strict_choice_of_two_halves_still_finds_its_formats(api):
     api.answers = [done(api)]
     info = run(BLOCKED, format='bestvideo[height<=720]+bestaudio')

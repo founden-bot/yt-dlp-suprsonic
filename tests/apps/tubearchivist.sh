@@ -1,3 +1,4 @@
+IMAGES=(bbilly1/tubearchivist-es redis bbilly1/tubearchivist)
 start() {
   sudo sysctl -q -w vm.max_map_count=262144; docker network create ta > /dev/null 2>&1
   docker run -d --name es --network ta --ulimit memlock=-1:-1 -e ELASTIC_PASSWORD=verysecret -e "ES_JAVA_OPTS=-Xms1g -Xmx1g" \

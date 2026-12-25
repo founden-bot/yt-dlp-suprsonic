@@ -30,6 +30,7 @@ from yt_dlp.utils import (
     determine_protocol,
     float_or_none,
     int_or_none,
+    traverse_obj,
     url_or_none,
 )
 
@@ -73,7 +74,7 @@ def halves(quality, height, url, **fields):
     file that holds both. They rank below the whole file, so they are taken only when it cannot be."""
     whole = merged(quality, height, url, preference=-10, **fields)
     return [{**whole, 'format_id': f'suprsonic-{quality}-video', 'acodec': 'none'},
-            {**whole, 'format_id': f'suprsonic-{quality}-audio', 'vcodec': 'none', 'height': None}]
+            {**whole, 'format_id': f'suprsonic-{quality}-audio', 'ext': 'm4a', 'vcodec': 'none', 'height': None}]
 
 
 def audio(url, **fields):
@@ -86,11 +87,22 @@ def playable(formats):
     return any(f.get('vcodec') != 'none' or f.get('acodec') != 'none' for f in formats or [])
 
 
+def owner(page):
+    """Whose video it is, from YouTube's page. yt-dlp takes this from the player's answer, which a refused machine does not
+    get, and a program that files videos by channel cannot do without it."""
+    channel = traverse_obj(page, (
+        'contents', 'twoColumnWatchNextResults', 'results', 'results', 'contents', ..., 'videoSecondaryInfoRenderer', 'owner',
+        'videoOwnerRenderer', 'navigationEndpoint', 'browseEndpoint', 'browseId', {str}), get_all=False)
+    if not channel or not channel.startswith('UC'):
+        return {}
+    return {'channel_id': channel, 'channel_url': f'https://www.youtube.com/channel/{channel}'}
+
+
 def with_suprsonic(extractor):
     """`extractor` with Suprsonic behind it, registered the way yt-dlp registers a plugin's override."""
 
     class PluginIE(extractor, plugin_name='suprsonic'):
-        _suprsonic_refusal = None
+        _suprsonic_refusal = _suprsonic_page = None
 
         # Settings
 
@@ -112,13 +124,18 @@ def with_suprsonic(extractor):
                 return super().raise_no_formats(msg, expected=expected, video_id=video_id)
             self._suprsonic_refusal.append(msg)
 
+        def extract_yt_initial_data(self, *args, **kwargs):
+            self._suprsonic_page = super().extract_yt_initial_data(*args, **kwargs)
+            return self._suprsonic_page
+
         def _real_extract(self, url):
             mode = self._suprsonic_setting('mode', 'fallback')
             if mode == 'never' or self.get_param('wait_for_video'):
                 return super()._real_extract(url)
             info, refusal, original = {}, None, None
             if mode != 'always':
-                self._suprsonic_refusal = refusals = []
+                self._suprsonic_refusal, self._suprsonic_page = [], None
+                refusals = self._suprsonic_refusal
                 try:
                     info = super()._real_extract(url)
                 except UserNotLive:
@@ -138,6 +155,7 @@ def with_suprsonic(extractor):
                 if info.get('live_status') in ('is_live', 'is_upcoming'):
                     raise original
                 refusal = original.orig_msg.strip().partition('. ')[0].rstrip('.')
+                info.update({name: value for name, value in owner(self._suprsonic_page).items() if not info.get(name)})
             video_id = info.get('id') or self.get_temp_id(url) or self._generic_id(url)
             try:
                 return {**info, **self._suprsonic_video(url, video_id, info, refusal)}
@@ -194,17 +212,22 @@ def with_suprsonic(extractor):
 
         def _suprsonic_chosen(self, formats, unless_told='best'):
             """The files the user's own -f and -S take of these: one, or its picture and its sound apart."""
-            info = {'id': '', 'formats': formats}
+            info, params = {'id': '', 'formats': formats}, self._downloader.params
             self._downloader.sort_formats(info)
             selector = self._downloader.format_selector
             if selector in (None, '-'):
                 selector = self._downloader.build_format_selector(unless_told)
             for part in formats:
                 part['protocol'] = determine_protocol(part)
-            return [part for pick in selector({
-                'formats': info['formats'], 'incomplete_formats': False,
-                'has_merged_format': any('none' not in (f.get('vcodec'), f.get('acodec')) for f in formats),
-            }) for part in (pick.get('requested_formats') or [pick])]
+            # --check-formats has yt-dlp try each file as it is chosen. These are only weighed: what can be had is not made yet.
+            checks, params['check_formats'] = params.get('check_formats'), False
+            try:
+                return [part for pick in selector({
+                    'formats': info['formats'], 'incomplete_formats': False,
+                    'has_merged_format': any('none' not in (f.get('vcodec'), f.get('acodec')) for f in formats),
+                }) for part in (pick.get('requested_formats') or [pick])]
+            finally:
+                params['check_formats'] = checks
 
         def _suprsonic_video(self, url, video_id, info, refusal):
             title = info.get('title') or video_id
@@ -245,7 +268,8 @@ def with_suprsonic(extractor):
                 formats = [audio(link, **fields)]
             else:
                 formats = [merged(quality, height, link, **fields)]
-                if in_halves:
+                # A choice such as "bv*+ba" takes the whole file, and only where there is a sound to go with it.
+                if in_halves or not self._suprsonic_chosen([dict(part) for part in formats]):
                     formats += halves(quality, height, link, **fields)
             what = 'sound' if wanted == AUDIO else f'{height}p' if height else 'file'
             weight = ', {} MB'.format(data['filesize_mb']) if data.get('filesize_mb') else ''

@@ -7,12 +7,13 @@ export CHANNEL=https://www.youtube.com/@jawed VIDEO=jNQXAC9IVRw
 export ZIP=${ZIP:-$PWD/yt-dlp-suprsonic.zip}
 found() { find "$1" -type f \( -name '*.mp4' -o -name '*.mkv' -o -name '*.webm' \) -size +50k 2> /dev/null; }
 . "$HERE/$APP.sh"
+for image in "${IMAGES[@]}"; do docker pull -q "$image"; done
 for WHO in alone helped; do
   export WHO OUT=$PWD/$WHO; mkdir -p "$OUT/config" "$OUT/downloads"; chmod -R 777 "$OUT"
   PLUGIN=(); [ $WHO = helped ] && PLUGIN=(-e SUPRSONIC_API_KEY -v "$ZIP:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro")
   echo "== $APP, $WHO"; start; ask
   for _ in $(seq "${WAIT:-60}"); do [ -n "$(found "$OUT")" ] && break; finished && break; sleep 3; done
-  sleep 3; found "$OUT" | xargs -r -d '\n' ls -la; logs 2>&1 | grep -v '^\s*$' | tail -"${LINES_SHOWN:-25}" | cut -c1-400
+  sleep 3; found "$OUT" | xargs -r -d '\n' ls -la; logs 2>&1 | grep -v '^\s*$' | tail -"${LINES_SHOWN:-30}" | cut -c1-420
   stop > /dev/null 2>&1
 done
 [ -z "$(found alone)" ] && echo "ALONE: refused" || echo "ALONE: got it"
