@@ -40,7 +40,7 @@ AUDIO = 'm4a'
 CREDITS = {'mp4': 3, AUDIO: 2}
 # What the API can be asked for, and the height each stands for when the user's own format choice is read.
 QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
-# How long a file may take to be made: the API reads videos of up to three hours and answers "processing" meanwhile.
+# How long one run waits for a file to be made ("processing" meanwhile); a later run goes on with the same one.
 LONGEST_WAIT = 20 * 60
 # The API holds a request open while it makes the file and answers within 90 seconds. yt-dlp's own patience with a silent
 # host is 20 seconds, which would hang up on every video that takes longer.
