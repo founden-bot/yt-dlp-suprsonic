@@ -51,6 +51,19 @@ with yt_dlp.YoutubeDL({'format': 'bv*[height<=1080]+ba/b'}) as ydl:
     ydl.download(['https://www.youtube.com/watch?v=aqz-KE-bpKQ'])
 ```
 
+## In Node
+
+[yt-dlp-suprsonic on npm](https://www.npmjs.com/package/yt-dlp-suprsonic) is this plugin for programs that start yt-dlp from Node:
+`yt-dlp-wrap`, `ytdlp-nodejs` or `child_process`.
+
+```js
+const { args } = require("yt-dlp-suprsonic");
+spawn("yt-dlp", [...args, "-o", "video.mp4", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"]);
+```
+
+For `youtube-dl-exec`, change its name in your code to
+[`youtube-dl-exec-suprsonic`](https://www.npmjs.com/package/youtube-dl-exec-suprsonic).
+
 ## In Docker
 
 An image with the newest yt-dlp, rebuilt every morning, for amd64 and arm64. FFmpeg, Deno, curl_cffi and this plugin are inside:

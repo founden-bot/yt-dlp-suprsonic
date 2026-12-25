@@ -1,0 +1,102 @@
+# yt-dlp-suprsonic for Node
+
+For Node programs that start [yt-dlp](https://github.com/yt-dlp/yt-dlp) on a server YouTube blocks: with `youtube-dl-exec`,
+`yt-dlp-wrap`, `ytdlp-nodejs`, `yt-dlp-exec` or `child_process`.
+
+```
+ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies ...
+```
+
+It works on your laptop and fails like this on AWS, Google Cloud, Railway, Render, a VPS or a CI machine, because YouTube, and at times
+TikTok and Instagram, turn away the addresses of cloud servers. This is a yt-dlp plugin in an npm package. yt-dlp is asked first, as
+always. When a site refuses it, the same video comes through
+[Suprsonic's video download API](https://suprsonic.ai/apis/video-download?utm_source=yt-dlp-node&utm_medium=readme), and yt-dlp saves it
+as if it had fetched it itself: same file name, same format choice, same post-processing.
+
+No cookies, no account that can be banned, no proxy to rent.
+
+## Install
+
+```bash
+npm install yt-dlp-suprsonic
+export SUPRSONIC_API_KEY=omk_...
+```
+
+A key comes with 25 free credits, enough for 8 videos, and needs no card:
+[get a key](https://suprsonic.ai/get-api-key?utm_source=yt-dlp-node&utm_medium=readme). The package has no dependencies and starts
+nothing by itself.
+
+## youtube-dl-exec
+
+There is a package that is this change alone: replace `require("youtube-dl-exec")` by
+[`require("youtube-dl-exec-suprsonic")`](https://www.npmjs.com/package/youtube-dl-exec-suprsonic). Or keep your own copy:
+
+```js
+const { withSuprsonic } = require("yt-dlp-suprsonic");
+const youtubedl = withSuprsonic(require("youtube-dl-exec")); // yt-dlp-exec works the same way
+
+await youtubedl("https://www.youtube.com/watch?v=aqz-KE-bpKQ", { format: "b", output: "video.mp4" });
+```
+
+## yt-dlp-wrap
+
+```js
+const { args } = require("yt-dlp-suprsonic");
+
+await ytDlpWrap.execPromise([...args, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", "-f", "b", "-o", "video.mp4"]);
+```
+
+`exec`, `execStream` and `getVideoInfo` take the same list.
+
+## ytdlp-nodejs
+
+```js
+import { args } from "yt-dlp-suprsonic";
+
+await ytdlp.execAsync("https://www.youtube.com/watch?v=aqz-KE-bpKQ", { rawArgs: [...args, "-f", "b", "-o", "video.mp4"] });
+```
+
+## child_process
+
+```js
+const { spawn } = require("node:child_process");
+const { args } = require("yt-dlp-suprsonic");
+
+spawn("yt-dlp", [...args, "-o", "video.mp4", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"], { stdio: "inherit" });
+```
+
+If you give the process an `env` of its own, pass `SUPRSONIC_API_KEY` along in it. `args` is `--plugin-dirs` with this package's folder
+and a word that says the request came from Node. `pluginDir` is that folder alone.
+
+## What it costs
+
+| | |
+|---|---|
+| A video yt-dlp gets by itself, or one that does not arrive | nothing |
+| A video, whatever its length (up to 12 hours and 2 GB) | 3 credits |
+| Its sound only (`-f ba` or `-x`) | 2 credits |
+| The same file again within an hour | nothing |
+
+500 credits are $9 once, and do not expire: about 166 videos. Monthly plans bring a video to about $0.03
+([prices](https://suprsonic.ai/plans?utm_source=yt-dlp-node&utm_medium=readme)).
+
+## Settings
+
+Passed to yt-dlp as `--extractor-args "suprsonic:mode=always;max_credits=30"`: `mode` (`fallback`, `always` or `never`), `quality`
+(`360`, `480`, `720`, `1080` or `best`; otherwise your own `-f` and `-S` decide) and `max_credits` for one run. They are described with
+[the plugin itself](https://github.com/founden-bot/yt-dlp-suprsonic#settings).
+
+## Good to know
+
+- yt-dlp 2025.9.26 or newer. The programs above download the newest one when they are installed; an old copy is brought up to date
+  with `yt-dlp -U`.
+- Only a video a site refused has its address sent to Suprsonic, with your key.
+- Download only what you have the right to. The sites' own terms apply to you.
+- YouTube, TikTok, Instagram, Facebook, X and Vimeo. Python programs take [the same plugin from PyPI](https://pypi.org/project/yt-dlp-suprsonic/).
+- No yt-dlp in your program at all? [ytdl-core-suprsonic](https://www.npmjs.com/package/ytdl-core-suprsonic) has the functions of
+  ytdl-core and needs neither Python nor FFmpeg.
+- Not affiliated with yt-dlp, with the packages named here or with YouTube. Made by
+  [Suprsonic](https://suprsonic.ai/?utm_source=yt-dlp-node&utm_medium=readme); questions to support@suprsonic.ai or the
+  [issues](https://github.com/founden-bot/yt-dlp-suprsonic/issues).
+
+MIT license.

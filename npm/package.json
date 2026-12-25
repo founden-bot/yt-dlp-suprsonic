@@ -1,0 +1,46 @@
+{
+  "name": "yt-dlp-suprsonic",
+  "version": "0.1.0",
+  "description": "yt-dlp from Node on servers YouTube blocks: \"Sign in to confirm you're not a bot\" and the video still arrives. For youtube-dl-exec, yt-dlp-wrap, ytdlp-nodejs, yt-dlp-exec and child_process.",
+  "license": "MIT",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "plugins/suprsonic/yt_dlp_plugins/extractor/suprsonic.py"
+  ],
+  "scripts": {
+    "prepack": "node -e \"const f=require('fs'),t='plugins/suprsonic/yt_dlp_plugins/extractor';f.mkdirSync(t,{recursive:true});f.copyFileSync('../yt_dlp_plugins/extractor/suprsonic.py',t+'/suprsonic.py')\"",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "homepage": "https://suprsonic.ai/integrations/youtube-dl-exec?utm_source=yt-dlp-node&utm_medium=package",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/founden-bot/yt-dlp-suprsonic.git",
+    "directory": "npm"
+  },
+  "bugs": {
+    "url": "https://github.com/founden-bot/yt-dlp-suprsonic/issues",
+    "email": "support@suprsonic.ai"
+  },
+  "keywords": [
+    "yt-dlp",
+    "yt-dlp-plugin",
+    "youtube-dl-exec",
+    "yt-dlp-wrap",
+    "ytdlp-nodejs",
+    "yt-dlp-exec",
+    "youtube",
+    "youtube-dl",
+    "youtube-downloader",
+    "video-downloader",
+    "not a bot",
+    "tiktok",
+    "instagram",
+    "server"
+  ]
+}
