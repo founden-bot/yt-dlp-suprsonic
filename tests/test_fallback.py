@@ -162,13 +162,27 @@ def test_checking_formats_does_not_check_what_is_not_made_yet(api, checks):
     assert len(api.asked) == 1
 
 
-def test_a_list_of_what_could_be_had_is_never_saved_as_the_video(api, tmp_path):
-    """A program that asks for the details first, and downloads from that answer: it reads the video again, or it fails."""
+@pytest.mark.parametrize('choice', ['best', 'bestvideo[height<=720],bestaudio[format_id$=720-audio]'])
+def test_downloading_from_what_was_read_before(api, tmp_path, choice):
+    """A program can ask for the details first, for nothing, and download from that answer later, in another process."""
     for checks in (None, True, 'selected'):
-        info = run(BLOCKED, skip_download=True, check_formats=checks)
-        assert info['format_id'].startswith('suprsonic-') and info['epoch'] == 1
-    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'outtmpl': str(tmp_path / '%(id)s.%(ext)s'), 'retries': 0}) as ydl:
-        with pytest.raises(DownloadError, match='Ask yt-dlp for the video itself'):
+        info = run(BLOCKED, skip_download=True, check_formats=checks, format=choice)
+        assert info['format_id'].startswith('suprsonic-')
+    assert api.asked == []
+    kept = json.loads(json.dumps(yt_dlp.YoutubeDL.sanitize_info(info)))
+    api.answers = [done(api)]
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'outtmpl': str(tmp_path / '%(format_id)s.%(ext)s'),
+                           'format': choice}) as ydl:
+        ydl.process_ie_result(kept, download=True)
+    assert len(api.asked) == 1 and api.asked[0]['url'] == info['webpage_url']
+    assert [file.read_bytes() for file in tmp_path.iterdir()] == [FILE] * (1 + choice.count(','))
+
+
+def test_downloading_from_what_was_read_before_says_why_it_cannot(api, tmp_path):
+    info = run(BLOCKED, skip_download=True)
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'outtmpl': str(tmp_path / '%(id)s.%(ext)s'),
+                           'extractor_args': {'suprsonic': {'max_credits': ['2']}}}) as ydl:
+        with pytest.raises(DownloadError, match='max_credits=2'):
             ydl.process_ie_result(json.loads(json.dumps(ydl.sanitize_info(info))), download=True)
     assert api.asked == [] and list(tmp_path.iterdir()) == []
 

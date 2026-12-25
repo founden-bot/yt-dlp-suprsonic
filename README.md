@@ -64,10 +64,9 @@ In an image of your own: `RUN pip install yt-dlp yt-dlp-suprsonic`, with `SUPRSO
 
 ## In an app that has yt-dlp inside
 
-yt-dlp also looks for plugins in `/etc/yt-dlp/plugins/`, so an app that runs it in a container takes the plugin as one file.
-[MeTube](https://github.com/alexta69/metube), for example, with
-[the zip](https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip) beside your
-`docker-compose.yml`:
+yt-dlp also looks for plugins in `/etc/yt-dlp/plugins/`, so a program that runs it in a container takes the plugin as one file.
+Put [the zip](https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip) beside your
+`docker-compose.yml` and add two things to the program's service, its key and that file:
 
 ```yaml
 services:
@@ -81,8 +80,12 @@ services:
       - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
 ```
 
-[A workflow here](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/metube.yml) starts MeTube on a cloud machine
-without and with the plugin: YouTube refuses the video to the first, and the second saves it.
+The same two lines work in the programs below. Workflows here run each of them on a cloud machine without and with the plugin:
+YouTube refuses the video to the first, and the second saves it.
+
+Each video such a program saves through Suprsonic is a file you pay for, and a channel can hold thousands. Set how far back the
+program goes before you add one. The key is prepaid: when its credits are used up, videos are refused as before and nothing
+more is charged.
 
 ## What it costs
 
@@ -92,7 +95,8 @@ without and with the plugin: YouTube refuses the video to the first, and the sec
 | A video through Suprsonic | 3 credits, whatever its length (up to 12 hours and 2 GB) |
 | Its sound only (`-x`, `-f bestaudio`) | 2 credits |
 | A video that does not arrive | nothing |
-| `-F`, `--simulate`, `--skip-download` | nothing |
+| `-F`, `--simulate`, `--skip-download`, and printing a video's title or date (`--print`) | nothing |
+| Printing the link of the file itself (`-g`, `--print urls`) | as the video, since the file is made for it |
 
 500 credits are $9 once, and do not expire: about 166 videos. Monthly plans bring a video to about $0.03
 ([prices](https://suprsonic.ai/plans?utm_source=yt-dlp&utm_medium=readme)).
