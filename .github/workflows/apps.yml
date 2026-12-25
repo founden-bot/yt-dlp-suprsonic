@@ -1,0 +1,28 @@
+name: Inside the archive programs
+
+# Pinchflat, TubeSync, Tube Archivist, ytdl-sub and YTPTube each keep up with a YouTube channel on a cloud machine, which
+# YouTube refuses: first alone, then with the plugin given to it as one file and one key.
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [tests/apps/**, .github/workflows/apps.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  keeps-up:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [pinchflat, tubesync, tubearchivist, ytdl-sub, ytptube]
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -q build && python -m build --wheel && cp dist/*.whl yt-dlp-suprsonic.zip
+      - run: bash tests/apps/run.sh ${{ matrix.app }}
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}

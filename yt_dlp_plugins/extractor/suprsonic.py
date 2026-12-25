@@ -11,6 +11,7 @@ other settings (mode, quality, max_credits).
 
 import json
 import os
+import re
 import time
 from collections import ChainMap
 
@@ -32,7 +33,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.8'
+__version__ = '0.1.9'
 
 API = 'https://suprsonic.ai/v1/video/download'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
@@ -208,10 +209,8 @@ def with_suprsonic(extractor):
         def _suprsonic_video(self, url, video_id, info, refusal):
             title = info.get('title') or video_id
             params = self._downloader.params
-            prints_the_link = any(params.get(name) for name in (
-                'forceurl', 'forcejson', 'dump_single_json', 'print_to_file', 'forceprint'))
             if params.get('listformats') or (
-                    (params.get('simulate') or params.get('skip_download')) and not prints_the_link):
+                    (params.get('simulate') or params.get('skip_download')) and not self._suprsonic_link_is_printed()):
                 # Nothing is downloaded, so nothing is fetched or charged: what could be, is listed.
                 offers = self._suprsonic_offers(url)
                 return {'id': video_id, 'title': title, 'formats': [
@@ -258,6 +257,27 @@ def with_suprsonic(extractor):
                 'thumbnail': info.get('thumbnail') or url_or_none(data.get('thumbnail_url')),
                 'formats': formats,
             }
+
+        def _suprsonic_link_is_printed(self):
+            """Whether a run that saves nothing shows the file's address, so that one has to be made. A program that keeps up
+            with a channel first has yt-dlp print the title and date of every video on it, and pays nothing for that."""
+            ydl, params = self._downloader, self._downloader.params
+            if any(params.get(name) for name in ('forceurl', 'forcejson', 'dump_single_json')):
+                return True
+            printed = []
+            for when in ('pre_process', 'after_filter', 'video', 'before_dl'):
+                printed += (params.get('forceprint') or {}).get(when) or []
+                printed += [what for what, _ in (params.get('print_to_file') or {}).get(when) or []]
+
+            def shown(what, link):
+                if '%(' not in what:  # the names of fields alone, as in --print title,urls
+                    what = ' '.join(f'%({name})s' for name in re.split(r'[{},=]+', what) if name.strip('.'))
+                file = {'url': link, 'ext': 'mp4'}
+                return ydl.evaluate_outtmpl(what, {
+                    'id': '', 'title': '', 'urls': link, 'formats': [file], 'requested_formats': [file],
+                    'requested_downloads': [file], **file})
+
+            return any(shown(what, 'one') != shown(what, 'another') for what in printed)
 
         def _suprsonic_offers(self, url):
             """Every file the API can be asked for."""

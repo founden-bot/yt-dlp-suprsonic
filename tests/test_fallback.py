@@ -201,6 +201,25 @@ def test_a_look_at_the_formats_or_a_dry_run_costs_nothing(api):
     assert len(api.asked) == 1
 
 
+def test_printing_what_a_video_is_costs_nothing_and_printing_its_link_does(api, tmp_path):
+    lists, addresses = tmp_path / 'list.json', tmp_path / 'links.txt'
+    for what in ('%(title)s', 'title', 'id,title', '{id,title}', '%(.{id,title,original_url,duration,filename})j'):
+        for nothing_saved in ('simulate', 'skip_download'):
+            run(BLOCKED, download=True, **{nothing_saved: True}, forceprint={'video': [what]})
+            run(BLOCKED, download=True, **{nothing_saved: True}, print_to_file={'video': [(what, str(lists))]})
+    # What is printed of a whole list, and what only follows a download, asks for no video's file.
+    run(BLOCKED, download=True, simulate=True, print_to_file={'playlist': [('%()j', str(lists))]})
+    run(BLOCKED, download=True, skip_download=True, print_to_file={'after_move': [('%()j', str(lists))]})
+    assert api.asked == []
+    assert '"title": "Title of the site"' in lists.read_text()
+    links = ('urls', '%(url)s', 'title,urls', '{id,url}', '%()j', '%(formats.:.url)s')
+    for what in links:
+        api.answers = [done(api)]
+        run(BLOCKED, download=True, simulate=True, print_to_file={'video': [(what, str(addresses))]})
+    assert len(api.asked) == len(links)
+    assert addresses.read_text().count(f'{api.base}/file') >= len(links)
+
+
 def test_the_modes(api):
     with pytest.raises(DownloadError, match='not a bot'):
         run(BLOCKED, args={'mode': ['never']})
