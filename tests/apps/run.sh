@@ -26,3 +26,4 @@ done
 echo "== asked of Suprsonic"; cat forward.log
 [ -z "$(found alone)" ] && echo "ALONE: refused" || echo "ALONE: got it"
 [ -n "$(found helped)" ] && echo "HELPED: saved" || { echo "HELPED: nothing"; exit 1; }
+if declare -F also > /dev/null; then echo "== $APP, also"; also; fi
