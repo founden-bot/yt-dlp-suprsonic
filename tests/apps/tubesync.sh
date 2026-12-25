@@ -1,4 +1,5 @@
-IMAGES=(ghcr.io/meeb/tubesync:latest) WAIT=90
+# It pauses before every download, up to 7 minutes and at random (MAX_RUN_TIME / 100 seconds).
+IMAGES=(ghcr.io/meeb/tubesync:latest) WAIT=240
 start() {
   docker run -d --name app -e PUID=1000 -e PGID=1000 -p 4848:4848 -v "$OUT/config:/config" -v "$OUT/downloads:/downloads" "${PLUGIN[@]}" \
     ghcr.io/meeb/tubesync:latest > /dev/null
@@ -12,6 +13,6 @@ s.save()
 from sync.tasks import index_source
 print(s, s.pk, index_source.call_local(str(s.pk)))' 2>&1 | tail -12
 }
-finished() { false; }
+finished() { docker logs app 2>&1 | grep -q "Unhandled exception in task"; }
 logs() { docker logs app 2>&1 | grep -v 'healthcheck\|PermissionDenied\|^  File\|^    \|Traceback'; }
 stop() { docker rm -f app; }

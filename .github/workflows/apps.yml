@@ -19,7 +19,7 @@ jobs:
         app: [pinchflat, tubesync, tubearchivist, ytdl-sub, ytptube]
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - run: pip install -q build && python -m build --wheel && cp dist/*.whl yt-dlp-suprsonic.zip

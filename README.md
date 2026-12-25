@@ -80,12 +80,21 @@ services:
       - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
 ```
 
-The same two lines work in the programs below. Workflows here run each of them on a cloud machine without and with the plugin:
-YouTube refuses the video to the first, and the second saves it.
+The same two lines work in the programs below. We ran each on a cloud machine without and with the plugin: YouTube refused the
+video to the first, and the second saved it.
+
+| Program | Where the two lines go | Tested by |
+|---|---|---|
+| [MeTube](https://github.com/alexta69/metube) | its one service | [metube.yml](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/metube.yml) |
+| [Tube Archivist](https://github.com/tubearchivist/tubearchivist) | the `tubearchivist` service | [apps.yml](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/apps.yml) |
+| [Pinchflat](https://github.com/kieraneglin/pinchflat) | its one service | the same |
+| [TubeSync](https://github.com/meeb/tubesync) | its one service | the same |
+| [YTPTube](https://github.com/arabcoders/ytptube) | its one service | the same |
+| [ytdl-sub](https://github.com/jmbannon/ytdl-sub) | its one service, and `export SUPRSONIC_API_KEY=omk_...` above `ytdl-sub sub` in its `cron` file: not every timer passes the container's environment on | the same |
 
 Each video such a program saves through Suprsonic is a file you pay for, and a channel can hold thousands. Set how far back the
 program goes before you add one. The key is prepaid: when its credits are used up, videos are refused as before and nothing
-more is charged.
+more is charged, unless you switched on automatic refills in your account.
 
 ## What it costs
 
@@ -160,6 +169,8 @@ yt-dlp 2026.12.12, three such machines gave the same answers:
 - A list of links rather than a yt-dlp command? [bulk-video-downloader](https://github.com/founden-bot/bulk-video-downloader)
   takes a text file or a CSV. Downloads inside your own app? [video-download-api](https://github.com/founden-bot/video-download-api)
   is a small server that answers with the file. Both run on yt-dlp and this plugin.
+- A program can read a video first and download it later, from that answer or from a file (`--load-info-json`). Reading costs
+  nothing. The file is asked for, and charged, at the download, with the key from `SUPRSONIC_API_KEY`.
 - Download only what you have the right to. The sites' own terms apply to you as they do with yt-dlp.
 - Not affiliated with the yt-dlp project. Made by [Suprsonic](https://suprsonic.ai/?utm_source=yt-dlp&utm_medium=readme);
   questions to support@suprsonic.ai or the [issues](https://github.com/founden-bot/yt-dlp-suprsonic/issues).
