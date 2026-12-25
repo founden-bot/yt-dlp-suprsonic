@@ -1,6 +1,6 @@
 {
   "name": "yt-dlp-suprsonic",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "yt-dlp from Node on servers YouTube blocks: \"Sign in to confirm you're not a bot\" and the video still arrives. For youtube-dl-exec, yt-dlp-wrap, ytdlp-nodejs, yt-dlp-exec and child_process.",
   "license": "MIT",
   "main": "index.js",

@@ -68,6 +68,19 @@ spawn("yt-dlp", [...args, "-o", "video.mp4", "https://www.youtube.com/watch?v=aq
 If you give the process an `env` of its own, pass `SUPRSONIC_API_KEY` along in it. `args` is `--plugin-dirs` with this package's folder
 and a word that says the request came from Node. `pluginDir` is that folder alone.
 
+## What works on a server
+
+On 25 December 2026 we asked for eight public YouTube videos from eight of GitHub's cloud machines, with the lines above and without
+them. [The runs are public](https://github.com/founden-bot/youtube-dl-exec-suprsonic/actions/workflows/measure.yml):
+
+| Package | Videos that arrived, of 64 | With `yt-dlp-suprsonic` |
+|---|---|---|
+| `youtube-dl-exec` | 8 | 64 |
+| `yt-dlp-wrap` | 8 | 64 |
+| `ytdlp-nodejs` | 8 | 64 |
+
+The 8 are the same video on each machine. For the other 56, yt-dlp said "Sign in to confirm you're not a bot".
+
 ## What it costs
 
 | | |
