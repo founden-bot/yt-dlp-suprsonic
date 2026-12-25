@@ -1,0 +1,75 @@
+name: Every example, every day
+
+on:
+  push:
+    branches: [trial-yvda]
+  schedule:
+    - cron: "50 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: daily
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+      VIDEO: https://www.youtube.com/watch?v=jNQXAC9IVRw
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          coverage: none
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg jq > /dev/null
+      # One after another, and the same video each time: an account that asks for it again within the hour gets the same file, free.
+      - run: daily/check.sh curl EXAMPLES/download.sh "$VIDEO"
+      - run: daily/check.sh Python python EXAMPLES/download.py "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh Node.js node EXAMPLES/download.mjs "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh PHP php EXAMPLES/download.php "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh Go go run EXAMPLES/download.go "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh C# dotnet run EXAMPLES/Download.cs "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh Java java EXAMPLES/Download.java "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: daily/check.sh Ruby ruby EXAMPLES/download.rb "$VIDEO"
+        if: ${{ !cancelled() }}
+      - run: python daily/measure.py "$(date -u +%F)"
+        if: ${{ !cancelled() }}
+      - name: Publish the times
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name Suprsonic
+          git config user.email support@suprsonic.ai
+          git add README.md daily/history.csv
+          git commit -m "Times of $(date -u +%F)"
+          git push
+          sed -n '/<!-- times -->/,/<!-- \/times -->/p' README.md >> "$GITHUB_STEP_SUMMARY"

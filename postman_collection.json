@@ -1,0 +1,267 @@
+{
+  "info": {
+    "name": "YouTube video download API",
+    "description": "Set the collection variable apiKey to a key from https://suprsonic.ai/get-api-key",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://suprsonic.ai"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "jobId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Download as MP4",
+      "request": {
+        "method": "POST",
+        "description": "3 credits. The answer holds data.download_url, valid for one hour.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/download",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "download"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://www.youtube.com/watch?v=jNQXAC9IVRw\",\n  \"quality\": \"1080\",\n  \"format\": \"mp4\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const { data } = pm.response.json();",
+              "if (data && data.job_id) pm.collectionVariables.set('jobId', data.job_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Download as MP3",
+      "request": {
+        "method": "POST",
+        "description": "2 credits. m4a is the other sound format.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/download",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "download"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://www.youtube.com/watch?v=jNQXAC9IVRw\",\n  \"format\": \"mp3\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const { data } = pm.response.json();",
+              "if (data && data.job_id) pm.collectionVariables.set('jobId', data.job_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "One part of a video",
+      "request": {
+        "method": "POST",
+        "description": "Up to 180 seconds. More parts of the same video are free for a day.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/download",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "download"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://www.youtube.com/watch?v=aqz-KE-bpKQ\",\n  \"quality\": \"1080\",\n  \"start_seconds\": 60,\n  \"end_seconds\": 75\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const { data } = pm.response.json();",
+              "if (data && data.job_id) pm.collectionVariables.set('jobId', data.job_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Collect a long download",
+      "request": {
+        "method": "POST",
+        "description": "When an answer says processing, send its job_id until it says done. Asking is free.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/download",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "download"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"job_id\": \"{{jobId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Send the file to my server",
+      "request": {
+        "method": "POST",
+        "description": "Answers at once. The file's link is posted to your address when it is ready.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/download",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "download"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://www.youtube.com/watch?v=jNQXAC9IVRw\",\n  \"webhook_url\": \"https://api.yourapp.com/hooks/video\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Videos of a playlist or channel",
+      "request": {
+        "method": "POST",
+        "description": "1 credit for up to 200 videos.",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/v1/video/info",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "v1",
+            "video",
+            "info"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"url\": \"https://www.youtube.com/playlist?list=PLUl4u3cNGP63EdVPNLG3ToM6LaEUuStEY\",\n  \"max_videos\": 50\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

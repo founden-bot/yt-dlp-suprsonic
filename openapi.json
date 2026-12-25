@@ -1,0 +1,814 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "YouTube video download API",
+    "version": "1.0.0",
+    "description": "Send a YouTube link, get a link to the file: MP4 up to the best quality the video has, MP3 or M4A, a whole video or one part of it. The same two calls take TikTok, Instagram, Facebook, X, Vimeo and more than 1,000 other sites. This is the video part of the Suprsonic API; the whole of it is at https://suprsonic.ai/v1/openapi.json.",
+    "termsOfService": "https://suprsonic.ai/terms",
+    "contact": {
+      "name": "Suprsonic",
+      "url": "https://suprsonic.ai/apis/video-download",
+      "email": "support@suprsonic.ai"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://suprsonic.ai"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/v1/video/download": {
+      "post": {
+        "operationId": "downloadVideo",
+        "summary": "Download a video",
+        "description": "Returns a download link that expires after one hour, with the file name, size, duration, quality (the resolution that arrived: the largest under the 2 GB file limit when the one asked for would pass it, which quality_note then says), format, title and thumbnail. A download that takes longer than about a minute and a half (a long video from any site), or one a site refuses for the moment (tried again over the next minutes), answers status processing with a job_id and retry_after_seconds instead: call again with that job_id, or simply send the same request again, to get the file once it is ready. Checking is free; only the call that hands over the file is charged. Video 3 credits, audio 2.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Download"
+              },
+              "examples": {
+                "video": {
+                  "summary": "MP4, 1080p",
+                  "value": {
+                    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                    "quality": "1080",
+                    "format": "mp4"
+                  }
+                },
+                "audio": {
+                  "summary": "Only the sound",
+                  "value": {
+                    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                    "format": "mp3"
+                  }
+                },
+                "part": {
+                  "summary": "15 seconds of it",
+                  "value": {
+                    "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+                    "start_seconds": 60,
+                    "end_seconds": 75
+                  }
+                },
+                "collect": {
+                  "summary": "Collect a long one",
+                  "value": {
+                    "job_id": "vdl_3f9c2a71b04e8d5c6a1f0e92"
+                  }
+                },
+                "webhook": {
+                  "summary": "Send the file to my server",
+                  "value": {
+                    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                    "webhook_url": "https://api.yourapp.com/hooks/video"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/File"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file, and why. Costs nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/File"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing or wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/File"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Not enough credits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/File"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests at once. Wait retry_after_seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/File"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/video/info": {
+      "post": {
+        "operationId": "videoInfo",
+        "summary": "A video's details, or the videos of a playlist or channel",
+        "description": "1 credit, for one video or for a list of up to 200.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Info"
+              },
+              "examples": {
+                "video": {
+                  "summary": "One video",
+                  "value": {
+                    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+                  }
+                },
+                "playlist": {
+                  "summary": "A playlist",
+                  "value": {
+                    "url": "https://www.youtube.com/playlist?list=PLUl4u3cNGP63EdVPNLG3ToM6LaEUuStEY",
+                    "max_videos": 50
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Details"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file, and why. Costs nothing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Details"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The API key is missing or wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Details"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Not enough credits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Details"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests at once. Wait retry_after_seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Details"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Error"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "credits_used": {
+                      "type": "integer",
+                      "description": "0 when no file was delivered."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A key from https://suprsonic.ai/get-api-key"
+      }
+    },
+    "schemas": {
+      "Download": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL of the video or post containing a video. Send this, or job_id to collect a download in progress. Sent again while its download has not been handed over yet, or within an hour after, the same url, quality and format collect that download instead of starting another, and a file already paid for is free."
+          },
+          "job_id": {
+            "type": "string",
+            "description": "The job_id of an answer whose status was processing: send it instead of url to get the file once it is ready. Checking is free; the call that returns the file is charged."
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "360",
+              "480",
+              "720",
+              "1080",
+              "best"
+            ],
+            "default": "720",
+            "description": "Desired video quality (best available up to this resolution)."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mp3",
+              "m4a"
+            ],
+            "default": "mp4",
+            "description": "Output format. An mp4 carries H.264 video and AAC audio whenever the site has the chosen quality in H.264 (most do); otherwise the codec the site has at that quality, such as VP9."
+          },
+          "start_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 43200,
+            "description": "With end_seconds: only this part of the video, as a file of its own that starts and ends on the exact picture. Where the part starts, in seconds from the start of the video."
+          },
+          "end_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 43200,
+            "description": "Where the part ends, in seconds from the start of the video, at most 180 after its start. The video is charged once: more parts of it at the same quality and format cost nothing for a day (up to 50)."
+          },
+          "webhook_url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "description": "An https address of your own server. The call then answers at once with a job_id, and the file's link, or why there is none, is sent to that address as soon as the download ends, so your program never has to wait or ask again."
+          }
+        }
+      },
+      "Info": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "max_videos": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 20
+          },
+          "captions": {
+            "type": "string",
+            "description": "A language such as en, or original: also the captions the video has."
+          },
+          "caption_times": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "File": {
+        "type": "object",
+        "description": "The finished file, or a download still in progress.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "done",
+              "processing"
+            ],
+            "description": "processing: ask again with job_id after retry_after_seconds."
+          },
+          "job_id": {
+            "type": "string",
+            "example": "vdl_3f9c2a71b04e8d5c6a1f0e92"
+          },
+          "retry_after_seconds": {
+            "type": "number",
+            "description": "Only while processing."
+          },
+          "download_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The file. The link is valid for one hour."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "filename": {
+            "type": "string",
+            "example": "Me_at_the_zoo.mp4"
+          },
+          "filesize_mb": {
+            "type": "number"
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "quality": {
+            "type": "string",
+            "description": "The resolution that arrived.",
+            "example": "720p"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mp3",
+              "m4a"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "job_id"
+        ]
+      },
+      "Details": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "uploader": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "type": "string"
+          },
+          "upload_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "view_count": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "videos": {
+            "type": "array",
+            "description": "Of a playlist or channel.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "duration_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "upload_date": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "view_count": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "live_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "thumbnail_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "formats": {
+            "type": "array",
+            "description": "Of one video.",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What is wrong and what to do, as a sentence."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why there is no file. video_not_found: The site has no video at this link: it was deleted or made private, or the link is wrong. video_private: The video is private. video_not_shown: The site does not show this video: it is under review there, was taken down or was hidden. sign_in_required: The site shows this video only to signed-in viewers. age_restricted: The site shows this video only to signed-in viewers who confirm their age. members_only: The video is for its channel's members only. paid_video: The video has to be bought or rented on its site. password_protected: The video opens only with its password. embed_only: The video plays only on the websites its owner chose. region_blocked: The site does not allow this video in the region it would be downloaded from. drm_protected: The video is protected against copying (DRM), so it cannot be downloaded. not_ready: A live stream that has not ended, or a video that has not premiered. Ask again once it has. no_video: The post holds no video, such as a slideshow of pictures. bad_link: The link is incomplete, leads to no single video or is not on the public internet. unsupported_site: No video can be read from this address. file_too_large: The file is over 2 GB and the site has no smaller one. Its sound fits: ask for mp3 or m4a. site_refused: The site refused our servers at every try. Try again later. download_failed: The download failed in a way that may pass. Try again. job_not_found: No download of this account has that job_id. A job is kept for 7 days. file_expired: The file was deleted, a day after it was ready. Send the url again. bad_part: start_seconds and end_seconds name a part that cannot be cut. bad_request: Neither url nor job_id was sent, or both were. insufficient_credits: Only in a webhook: the file is there, but the account cannot pay for it. payment_url adds credits, and the job_id then gives the file.",
+            "enum": [
+              "video_not_found",
+              "video_private",
+              "video_not_shown",
+              "sign_in_required",
+              "age_restricted",
+              "members_only",
+              "paid_video",
+              "password_protected",
+              "embed_only",
+              "region_blocked",
+              "drm_protected",
+              "not_ready",
+              "no_video",
+              "bad_link",
+              "unsupported_site",
+              "file_too_large",
+              "site_refused",
+              "download_failed",
+              "job_not_found",
+              "file_expired",
+              "bad_part",
+              "bad_request",
+              "insufficient_credits",
+              null
+            ]
+          },
+          "is_retriable": {
+            "type": "boolean",
+            "description": "Whether the same request can succeed later."
+          },
+          "retry_after_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
