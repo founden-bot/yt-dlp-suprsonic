@@ -80,17 +80,12 @@ services:
       - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
 ```
 
-The same two lines work in the programs below. We ran each on a cloud machine without and with the plugin: YouTube refused the
-video to the first, and the second saved it.
-
-| Program | Where the two lines go | Tested by |
-|---|---|---|
-| [MeTube](https://github.com/alexta69/metube) | its one service | [metube.yml](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/metube.yml) |
-| [Tube Archivist](https://github.com/tubearchivist/tubearchivist) | the `tubearchivist` service | [apps.yml](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/apps.yml) |
-| [Pinchflat](https://github.com/kieraneglin/pinchflat) | its one service | the same |
-| [TubeSync](https://github.com/meeb/tubesync) | its one service | the same |
-| [YTPTube](https://github.com/arabcoders/ytptube) | its one service | the same |
-| [ytdl-sub](https://github.com/jmbannon/ytdl-sub) | its one service | the same |
+The same two lines work in these programs, in their one service (for Tube Archivist, the service named `tubearchivist`):
+[Tube Archivist](https://github.com/tubearchivist/tubearchivist), [Pinchflat](https://github.com/kieraneglin/pinchflat),
+[MeTube](https://github.com/alexta69/metube), [TubeSync](https://github.com/meeb/tubesync),
+[ytdl-sub](https://github.com/jmbannon/ytdl-sub) and [YTPTube](https://github.com/arabcoders/ytptube). We ran each on a cloud
+machine without and with the plugin: YouTube refused the video to the first, and the second saved it. The
+[test is public](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/apps.yml).
 
 Each video such a program saves through Suprsonic is a file you pay for, and a channel can hold thousands. Set how far back the
 program goes before you add one. The key is prepaid: when its credits are used up, videos are refused as before and nothing

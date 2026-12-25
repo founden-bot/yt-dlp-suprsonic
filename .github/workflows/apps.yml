@@ -1,6 +1,6 @@
 name: Inside the archive programs
 
-# Pinchflat, TubeSync, Tube Archivist, ytdl-sub and YTPTube each keep up with a YouTube channel on a cloud machine, which
+# Pinchflat, TubeSync, Tube Archivist, MeTube, ytdl-sub and YTPTube each keep up with a YouTube channel on a cloud machine, which
 # YouTube refuses: first alone, then with the plugin given to it as one file and one key.
 
 on:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [pinchflat, tubesync, tubearchivist, ytdl-sub, ytptube]
+        app: [pinchflat, tubesync, tubearchivist, metube, ytdl-sub, ytptube]
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest
     timeout-minutes: 25

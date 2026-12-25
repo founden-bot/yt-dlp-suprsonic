@@ -1,0 +1,22 @@
+name: The published image
+
+# The published Docker image, with a video YouTube refuses to a cloud machine.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+        run: |
+          mkdir out
+          docker run --rm -u "$(id -u)" -v "$PWD/out:/downloads" -e SUPRSONIC_API_KEY \
+            ghcr.io/founden-bot/yt-dlp-suprsonic "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          ls -la out; ls out/*.mp4
