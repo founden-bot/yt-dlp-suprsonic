@@ -64,6 +64,7 @@ jobs:
           pip install -q build && python -m build --wheel > /dev/null && cp dist/*.whl program/yt-dlp-suprsonic.zip
           cp tests/clipping/${{ matrix.program }}.py program/try_it.py
           touch program/.env
+          chmod -R a+rwX program  # the program's own user writes in this folder, as it would in yours
       - run: docker compose build -q backend
         working-directory: program
       - name: As it ships
@@ -73,5 +74,5 @@ jobs:
         working-directory: program
         run: |
           cp ../tests/clipping/${{ matrix.program }}.yml docker-compose.override.yml
-          docker compose run --rm --no-deps -T -v ./try_it.py:/app/try_it.py:ro backend ${{ matrix.python }} try_it.py "$VIDEO" 2>&1 | grep -E "^(LENGTH|FILE)|uprsonic|Error" | cut -c1-220 | tail -12 | tee told
+          docker compose run --rm --no-deps -T -v ./try_it.py:/app/try_it.py:ro backend ${{ matrix.python }} try_it.py "$VIDEO" 2>&1 | tr '\r' '\n' | grep -vE "^\[download\] +[0-9.]+%" | cut -c1-220 | tail -25 | tee told
           grep -q "^FILE.*mp4" told
