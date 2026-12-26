@@ -1,0 +1,29 @@
+name: OpenClaw and a video link
+
+# OpenClaw's own skill for videos on a cloud machine, which YouTube refuses, and then Suprsonic's video server in OpenClaw.
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [tests/openclaw.py, .github/workflows/openclaw.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  reads:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: npm install -g --no-fund --no-audit openclaw @steipete/summarize 2>&1 | tail -3
+      - run: python3 tests/openclaw.py
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
