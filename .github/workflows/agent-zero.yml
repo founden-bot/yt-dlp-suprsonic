@@ -1,0 +1,37 @@
+name: Agent Zero and a video link
+
+# The suprsonic_video plugin inside Agent Zero's own image, on a cloud machine that YouTube refuses.
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/agent-zero.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        image: [latest, v3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: git clone --depth 1 https://github.com/founden-bot/a0-suprsonic-video plugin && git -C plugin log -1 --format=%H
+      - run: docker pull -q agent0ai/agent-zero:${{ matrix.image }}
+      - run: |
+          docker run --rm --entrypoint sh -e SUPRSONIC_API_KEY \
+            -v "$PWD/plugin":/a0/usr/plugins/suprsonic_video agent0ai/agent-zero:${{ matrix.image }} -c '
+              # The image puts its program in /a0 when it first starts (docker/run/fs/exe/initialize.sh).
+              [ -f /a0/agent.py ] || cp -rn /git/agent-zero/. /a0/
+              cd /a0
+              for python in /opt/venv-a0/bin/python /a0/.venv/bin/python /opt/venv/bin/python python3; do
+                "$python" -c "import httpx, nest_asyncio, litellm" 2>/dev/null && break
+              done
+              echo "TOLD Agent Zero runs on $python"
+              exec "$python" usr/plugins/suprsonic_video/tests/in_agent_zero.py'
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
