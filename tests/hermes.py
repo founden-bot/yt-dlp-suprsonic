@@ -3,10 +3,12 @@
 First its own bundled skill, youtube-content, whose script reads the captions with youtube-transcript-api. Then the plugin
 suprsonic-video for Hermes: the same question to the server its mcp.json names, with the header it sends.
 """
+import functools
 import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -15,8 +17,16 @@ PLUGIN = 'https://raw.githubusercontent.com/founden-bot/suprsonic-video-mcp/main
 VIDEOS = sys.argv[1:] or ['jNQXAC9IVRw', 'aqz-KE-bpKQ', 'aircAruvnKk', 'dQw4w9WgXcQ']
 
 
+@functools.cache
 def read(url):
-    return urllib.request.urlopen(url, timeout=60).read().decode()
+    """A public file, once. GitHub answers a cloud machine with 503 now and then."""
+    for wait in (5, 15, 30, None):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read().decode()
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or wait is None:
+                raise
+            time.sleep(wait)
 
 
 def alone(video):
