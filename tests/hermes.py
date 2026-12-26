@@ -42,8 +42,8 @@ def helped(video):
     text = ' '.join(part.get('text', '') for part in told['content'])
     captions = (told.get('structuredContent') or json.loads(text[text.index('{'):text.rindex('}') + 1]))
     captions = captions.get('data', captions).get('captions') or {}
-    words = sum(len((line.get('text') or '').split()) for line in captions.get('lines') or [])
-    return f'{words} words' if words else f'nothing: {text[:200]}'
+    said = captions.get('transcript') or captions.get('text') or ' '.join(line.get('text') or '' for line in captions.get('lines') or [])
+    return f'{len(said.split())} words' if said else f'nothing: {list(captions) or " ".join(text.split())[-300:]}'
 
 
 if __name__ == '__main__':
