@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve()
 PROGRAMS = {
     'OpenShorts': 'mutonby/openshorts',
     'SupoClip': 'FujiwaraChoki/supoclip',
-    'AI-Youtube-Shorts-Generator': 'SamurAIGPT/AI-Youtube-Shorts-Generator',
+    'AI-Youtube-Shorts-Generator': 'Anil-matcha/AI-Youtube-Shorts-Generator',
     'VideoLingo': 'Huanshere/VideoLingo',
 }
 VIDEOS = ['aqz-KE-bpKQ', 'jNQXAC9IVRw']

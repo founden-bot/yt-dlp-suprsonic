@@ -102,6 +102,32 @@ with claude-video 0.3.2 as its author ships it:
 A video is 3 credits and its captions 1. An agent without yt-dlp and FFmpeg can have the pictures and the transcript made for it
 instead: [video-watch](https://suprsonic.ai/apis/video-watch?utm_source=yt-dlp&utm_medium=readme), 5 credits for 10 minutes.
 
+## Programs that cut or dub videos
+
+[OpenShorts](https://github.com/mutonby/openshorts), [SupoClip](https://github.com/FujiwaraChoki/supoclip),
+[AI-Youtube-Shorts-Generator](https://github.com/Anil-matcha/AI-Youtube-Shorts-Generator) and
+[VideoLingo](https://github.com/Huanshere/VideoLingo) take a YouTube link and download it with yt-dlp. On a rented server that is
+where they stop. Leave the program as it is and put the plugin beside its yt-dlp:
+
+- **In Docker** (OpenShorts, SupoClip): put
+  [yt-dlp-suprsonic.zip](https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip) and an
+  override file next to the program's own `docker-compose.yml`, saved as `docker-compose.override.yml`:
+  [for OpenShorts](tests/clipping/openshorts.yml), [for SupoClip](tests/clipping/supoclip.yml). Then `docker compose up -d`.
+- **Without Docker**: put the zip in `~/.config/yt-dlp/plugins/`, still zipped, and set `SUPRSONIC_API_KEY`.
+
+[A public run](https://github.com/founden-bot/yt-dlp-suprsonic/actions/runs/51980146536) of each program's own download code on a
+GitHub cloud machine, 26 December 2026, with two public videos (19 seconds and 10 minutes):
+
+| Program | As it ships | With the plugin | The 10-minute video, 280 MB in 1080p |
+|---|---|---|---|
+| OpenShorts | 0 of 2 | 2 of 2 | 13 seconds (48 in [the first run](https://github.com/founden-bot/yt-dlp-suprsonic/actions/runs/51978511089)) |
+| SupoClip | 0 of 2 | 2 of 2 | 23 seconds (38) |
+| AI-Youtube-Shorts-Generator | 0 of 2 | 2 of 2 | 16 seconds (16) |
+| VideoLingo | 0 of 2 | 2 of 2 | 16 seconds (18) |
+
+A video is 3 credits, however often the program asks for it within the hour. A program that reads a video's length first, as
+SupoClip does, gets it for free (from 0.2.3).
+
 ## In Python
 
 Nothing to import. yt-dlp finds the plugin by itself:
@@ -172,6 +198,7 @@ more is charged, unless you switched on automatic refills in your account.
 |---|---|
 | A video yt-dlp gets by itself | nothing, Suprsonic is not asked |
 | A video through Suprsonic | 3 credits, whatever its length (up to 12 hours and 2 GB) |
+| A video your own `--match-filters` leaves out, such as `duration<600` | nothing: its length is read first, for free (from 0.2.3) |
 | Its sound only (`-x`, `-f bestaudio`) | 2 credits |
 | Its captions only (`--skip-download` with `--write-subs` or `--write-auto-subs`, or `--list-subs`) | 1 credit a language |
 | A video that does not arrive, or one that has no captions | nothing |
