@@ -1,0 +1,29 @@
+name: Hermes Agent and a video link
+
+# Hermes' own YouTube skill on a cloud machine, which YouTube refuses, and then the suprsonic-video plugin for Hermes.
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [tests/hermes.py, .github/workflows/hermes.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  reads:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -q -U youtube-transcript-api && pip list 2>/dev/null | grep -i transcript
+      - run: python tests/hermes.py
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
