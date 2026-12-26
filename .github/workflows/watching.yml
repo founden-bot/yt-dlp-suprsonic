@@ -1,0 +1,29 @@
+name: An agent that watches videos, on a server YouTube blocks
+
+# claude-video, the skill that lets Claude Code and other agents watch a video, on one of GitHub's cloud machines: as it is,
+# and with this plugin beside its yt-dlp. Nothing in the skill is changed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watching:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: bradautomates/claude-video
+          path: claude-video
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: denoland/setup-deno@v2
+      - run: sudo apt-get install -y -q ffmpeg > /dev/null && pip install -q -U "yt-dlp[default]" . && yt-dlp --version
+      - run: git -C claude-video log -1 --format='claude-video %h of %cs' && python tests/watching.py claude-video/skills/watch/scripts/watch.py
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}

@@ -585,6 +585,41 @@ def test_captions_are_left_alone_where_nobody_asks_for_them_or_the_api_has_none(
     assert api.asked == []
 
 
+def test_a_program_that_saves_the_details_first_finds_the_captions_listed_and_pays_when_it_takes_them(api, tmp_path, capsys):
+    """What claude-video does for each video: its details to a file, then one of the captions named there, then the video."""
+    details = {**ONLY_CAPTIONS, 'writeinfojson': True}
+    run(BLOCKED, tmp_path, **details)
+    kept = json.loads((tmp_path / 'abc.info.json').read_text())
+    assert list(kept['automatic_captions']) == ['und-orig'] and api.asked == []
+
+    def from_the_file(**params):
+        with yt_dlp.YoutubeDL({'quiet': True, 'outtmpl': f'{tmp_path}/%(id)s.%(ext)s', **params}) as ydl:
+            ydl.download_with_info_file(str(tmp_path / 'abc.info.json'))
+
+    captions = {'skip_download': True, 'writeautomaticsub': True, 'subtitleslangs': ['-all', '^und\\-orig$'], 'subtitlesformat': 'vtt/best'}
+    api.answers = [words()]
+    from_the_file(**captions)
+    assert (tmp_path / 'abc.und-orig.vtt').read_text().startswith('WEBVTT\n\n00:00:01.200 --> ')
+    assert [(asked['path'], asked.get('captions')) for asked in api.asked] == [('/v1/video/info', 'original')]
+    api.answers = [words(language=None, credits=0)]
+    with pytest.raises(DownloadError):  # yt-dlp then tries the video's own address, which no test has
+        from_the_file(**captions)
+    assert 'this video has no captions' in capsys.readouterr().err
+    api.answers = [done(api)]
+    from_the_file(format='bv*[height<=720]+ba/b[height<=720]/bv+ba/b')
+    assert (tmp_path / 'abc.mp4').read_bytes() == FILE and api.asked[-1]['quality'] == '720'
+
+
+def test_captions_are_listed_only_where_a_video_is_refused_and_its_details_alone_are_saved(api, tmp_path):
+    details = {**ONLY_CAPTIONS, 'writeinfojson': True}
+    for name, native, given in (
+            ('never', BLOCKED, {**details, 'args': {'captions': ['never']}}), ('vimeo', BLOCKED, {**details, 'site': suprsonic.VimeoIE}),
+            ('own', OWN, details), ('dry', BLOCKED, {**details, 'simulate': True})):
+        info = run(native, tmp_path / name, **given)
+        assert not info.get('automatic_captions'), name
+    assert api.asked == []
+
+
 def own_captions(api, address):
     track = {'ext': 'vtt', 'url': f'{api.base}/api/timedtext?v=abc&lang=en&{address}'}
     return {**OWN, 'automatic_captions': {'en': [track]}}

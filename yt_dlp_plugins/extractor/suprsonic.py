@@ -42,7 +42,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.2.1'
+__version__ = '0.2.2'
 
 API = 'https://suprsonic.ai/v1/video/download'
 CAPTIONS_API = 'https://suprsonic.ai/v1/video/info'
@@ -54,6 +54,9 @@ CREDITS = {'mp4': 3, AUDIO: 2, CAPTIONS: 1}
 # The language spoken in a video, as the API is asked for it.
 SPOKEN = 'original'
 LANGUAGE = re.compile(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*')
+# The name those captions are listed under before anyone has asked for them: which language it is, is not known yet ("und"),
+# and "-orig" is how yt-dlp marks what was spoken.
+NOT_READ_YET = 'und-orig'
 # What the API can be asked for, and the height each stands for when the user's own format choice is read.
 QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
 # How long one run waits for a file to be made ("processing" meanwhile); a later run goes on with the same one.
@@ -193,7 +196,10 @@ class SuprsonicCaptionsFD(HttpFD):
                 raise ExtractorError(f'{error}. {unreachable}', expected=True) from error
             if not read.get('captions'):
                 raise
-        written = WRITTEN[info_dict['ext']](read['captions'].get('lines') or []).encode()
+        return self.write(filename, info_dict, read['captions'])
+
+    def write(self, filename, info_dict, captions):
+        written = WRITTEN[info_dict['ext']](captions.get('lines') or []).encode()
         with open(filename, 'wb') as file:
             file.write(written)
         self._hook_progress({
@@ -201,8 +207,31 @@ class SuprsonicCaptionsFD(HttpFD):
         return True
 
 
+class SuprsonicOfferedCaptionsFD(SuprsonicCaptionsFD):
+    """Downloads the captions a refused video was listed with. A program can write a video's details to a file and choose its
+    captions from that later (--write-info-json, then --load-info-json). Listing them costs nothing: they are asked for here."""
+
+    PROTOCOL = FD_NAME = 'suprsonic_offered_captions'
+
+    @classmethod
+    def tracks(cls, url):
+        return [{'ext': ext, 'url': f'{cls.PROTOCOL}://on-offer?{urllib.parse.urlencode({"url": url})}',
+                 'protocol': cls.PROTOCOL, 'name': 'through Suprsonic'} for ext in WRITTEN]
+
+    def real_download(self, filename, info_dict):
+        url = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(info_dict['url']).query))['url']
+        try:
+            read = SuprsonicYoutubeIE(self.ydl)._suprsonic_captions_read(url, info_dict.get('id') or url, SPOKEN)
+        except Unreachable as unreachable:
+            raise ExtractorError(str(unreachable), expected=True) from None
+        if not read.get('captions'):
+            raise ExtractorError('this video has no captions', expected=True)
+        return self.write(filename, info_dict, read['captions'])
+
+
 PROTOCOL_MAP[SuprsonicFD.PROTOCOL] = SuprsonicFD
 PROTOCOL_MAP[SuprsonicCaptionsFD.PROTOCOL] = SuprsonicCaptionsFD
+PROTOCOL_MAP[SuprsonicOfferedCaptionsFD.PROTOCOL] = SuprsonicOfferedCaptionsFD
 
 
 def cues(lines, point):
@@ -428,7 +457,7 @@ def with_suprsonic(extractor):
         def _suprsonic_captions_added(self, url, video_id, info, refusal):
             """`info` of a refused video, with its captions where this run asks for them and the site gave none."""
             if not self._suprsonic_captions_wanted():
-                return info
+                return self._suprsonic_captions_listed(url, video_id, info)
             if info.get('subtitles') or info.get('automatic_captions'):
                 return self._suprsonic_captions_watched(info)
             patterns = self.get_param('subtitleslangs') or []
@@ -462,6 +491,19 @@ def with_suprsonic(extractor):
             if heard and not given and self.get_param('writesubtitles') and not self.get_param('writeautomaticsub'):
                 self.to_screen(f'{video_id}: its captions were written by a machine: --write-auto-subs saves those')
             return {**info, 'subtitles': given, 'automatic_captions': heard}
+
+        def _suprsonic_captions_listed(self, url, video_id, info):
+            """`info` with its captions on offer, for a run that saves a video's details and nothing else: a program that
+            does so reads there which captions the video has, and a list without any says that it has none."""
+            params = self._downloader.params
+            if (not params.get('writeinfojson') or not params.get('skip_download') or params.get('simulate')
+                    or self._suprsonic_setting('captions', 'alone') == 'never'
+                    or self._suprsonic_site not in (YoutubeIE, TikTokIE)
+                    or info.get('subtitles') or info.get('automatic_captions')):
+                return info
+            if not url_or_none(url):
+                url = f'https://www.youtube.com/watch?v={video_id}'
+            return {**info, 'automatic_captions': {NOT_READ_YET: SuprsonicOfferedCaptionsFD.tracks(url)}}
 
         def _suprsonic_captions_read(self, url, video_id, language, refusal=None):
             """What the API answers about a video's captions in one language: their lines, or the languages it does have."""
