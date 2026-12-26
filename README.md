@@ -102,6 +102,20 @@ with claude-video 0.3.2 as its author ships it:
 A video is 3 credits and its captions 1. An agent without yt-dlp and FFmpeg can have the pictures and the transcript made for it
 instead: [video-watch](https://suprsonic.ai/apis/video-watch?utm_source=yt-dlp&utm_medium=readme), 5 credits for 10 minutes.
 
+**[OpenBot](https://github.com/openbot-hub/openbot) on a server** reads videos with its own yt-dlp. It takes the plugin from its home
+folder, which is its data and stays when you update it. Nothing has to be restarted (from 0.2.4):
+
+```bash
+docker exec openbot sh -c '
+mkdir -p ~/.config/yt-dlp/plugins ~/.config/suprsonic
+curl -fsSL -o ~/.config/yt-dlp/plugins/yt-dlp-suprsonic.zip \
+  https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
+echo omk_your_key > ~/.config/suprsonic/key'
+```
+
+[Tried in OpenBot's own image](https://github.com/founden-bot/yt-dlp-suprsonic/actions/runs/51981931601) on a GitHub cloud machine, with
+the calls its `read_video` tool makes: refused alone, and the details, the captions and the video with the plugin.
+
 ## Programs that cut or dub videos
 
 [OpenShorts](https://github.com/mutonby/openshorts), [SupoClip](https://github.com/FujiwaraChoki/supoclip),
@@ -184,9 +198,10 @@ services:
 The same two lines work in these programs, in their one service (for Tube Archivist, the service named `tubearchivist`):
 [Tube Archivist](https://github.com/tubearchivist/tubearchivist), [Pinchflat](https://github.com/kieraneglin/pinchflat),
 [MeTube](https://github.com/alexta69/metube), [TubeSync](https://github.com/meeb/tubesync),
-[ytdl-sub](https://github.com/jmbannon/ytdl-sub) and [YTPTube](https://github.com/arabcoders/ytptube). We ran each on a cloud
-machine without and with the plugin: YouTube refused the video to the first, and the second saved it. The
-[test is public](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/apps.yml).
+[ytdl-sub](https://github.com/jmbannon/ytdl-sub), [YTPTube](https://github.com/arabcoders/ytptube),
+[ReClip](https://github.com/averygan/reclip) (the service named `reclip`) and [VidBee](https://github.com/nexmoe/VidBee) (the service
+named `api`, which does the downloading). We ran each on a cloud machine without and with the plugin: YouTube refused the video to
+the first, and the second saved it. The [test is public](https://github.com/founden-bot/yt-dlp-suprsonic/actions/workflows/apps.yml).
 
 Each video such a program saves through Suprsonic is a file you pay for, and a channel can hold thousands. Set how far back the
 program goes before you add one. The key is prepaid: when its credits are used up, videos are refused as before and nothing
