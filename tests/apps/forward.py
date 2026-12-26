@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-HERE, REAL = 'http://172.17.0.1:9800/v1/video/download', 'https://suprsonic.ai/v1/video/download'
+HERE, REAL = 'http://172.17.0.1:9800/v1/video/', 'https://suprsonic.ai/v1/video/'  # download, and info for a length or captions
 KEPT_OUT = {'host', 'authorization', 'content-length', 'accept-encoding', 'connection'}
 
 
@@ -22,7 +22,7 @@ class Forward(http.server.BaseHTTPRequestHandler):
         headers = {k: v for k, v in self.headers.items() if k.lower() not in KEPT_OUT}
         headers['Authorization'] = f'Bearer {os.environ["REAL_KEY"]}'
         try:
-            with urllib.request.urlopen(urllib.request.Request(REAL, body, headers), timeout=150) as answer:
+            with urllib.request.urlopen(urllib.request.Request(REAL + self.path.rpartition('/')[2], body, headers), timeout=150) as answer:
                 self.answer(answer.status, answer.read())
         except urllib.error.HTTPError as refusal:
             self.answer(refusal.code, refusal.read())
@@ -40,8 +40,8 @@ if sys.argv[1] == 'plugin':  # forward.py plugin <the plugin's zip> <the one for
         for name in given.namelist():
             text = given.read(name)
             if name.endswith('/suprsonic.py'):
-                text, found = re.subn(rb"(?m)^API = '.*'$", f"API = '{HERE}'".encode(), text)
-                assert found == 1
+                text, found = re.subn(rb"(?m)^((?:DETAILS_)?API = ')https://suprsonic\.ai/v1/video/", rb'\1' + HERE.encode(), text)
+                assert found == 2
             made.writestr(name, text)
     pathlib.Path(sys.argv[3]).chmod(0o644)
 else:

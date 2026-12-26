@@ -1,7 +1,8 @@
 name: Inside the archive programs
 
 # Pinchflat, TubeSync, Tube Archivist, MeTube, ytdl-sub and YTPTube each keep up with a YouTube channel on a cloud machine, which
-# YouTube refuses: first alone, then with the plugin given to it as one file and one key.
+# YouTube refuses: first alone, then with the plugin given to it as one file and one key. ReClip, VidBee and OpenBot take the
+# link of one video.
 
 on:
   workflow_dispatch:
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [pinchflat, tubesync, tubearchivist, metube, ytdl-sub, ytptube]
+        app: [pinchflat, tubesync, tubearchivist, metube, ytdl-sub, ytptube, reclip, vidbee, openbot]
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
