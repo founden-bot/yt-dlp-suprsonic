@@ -4,9 +4,11 @@ yt-dlp works as before. Only when YouTube, TikTok, Instagram, Facebook, X or Vim
 you're not a bot", a blocked address, a login page, a file that answers 403), the plugin asks Suprsonic's API
 (https://suprsonic.ai) for the same video and hands yt-dlp the finished file, with the title, uploader and dates yt-dlp
 could still read itself. The quality is the one your own -f and -S ask for. A video that does not arrive costs nothing.
+A run that saves only captions (--skip-download with --write-subs or --write-auto-subs) gets those of a YouTube video or a
+TikTok the same way.
 
 The API key is read from SUPRSONIC_API_KEY, or from --extractor-args "suprsonic:api_key=...". See the README for the
-other settings (mode, quality, max_credits).
+other settings (mode, captions, quality, max_credits).
 """
 
 import json
@@ -27,6 +29,7 @@ from yt_dlp.extractor.vimeo import VimeoIE
 from yt_dlp.extractor.youtube import YoutubeIE
 from yt_dlp.globals import plugin_ies_overrides
 from yt_dlp.networking import Request
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import (
     ExtractorError,
     UserNotLive,
@@ -37,12 +40,17 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.1.9'
+__version__ = '0.2.0'
 
 API = 'https://suprsonic.ai/v1/video/download'
+CAPTIONS_API = 'https://suprsonic.ai/v1/video/info'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
 AUDIO = 'm4a'
-CREDITS = {'mp4': 3, AUDIO: 2}
+CAPTIONS = 'captions'
+CREDITS = {'mp4': 3, AUDIO: 2, CAPTIONS: 1}
+# The language spoken in a video, as the API is asked for it.
+SPOKEN = 'original'
+LANGUAGE = re.compile(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*')
 # What the API can be asked for, and the height each stands for when the user's own format choice is read.
 QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
 # How long one run waits for a file to be made ("processing" meanwhile); a later run goes on with the same one.
@@ -91,7 +99,75 @@ class SuprsonicFD(HttpFD):
         return super().real_download(filename, {**info_dict, 'url': fetched[asked]['download_url']})
 
 
+class SuprsonicCaptionsFD(HttpFD):
+    """Downloads a caption file of YouTube's own. YouTube often lets a machine read the video and then answers its caption
+    files with "HTTP Error 429: Too Many Requests". Only then is Suprsonic asked."""
+
+    PROTOCOL = FD_NAME = 'suprsonic_captions'
+
+    def real_download(self, filename, info_dict):
+        try:
+            return super().real_download(filename, info_dict)
+        except HTTPError as error:
+            track = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(info_dict['url']).query))
+            # YouTube makes a translation the moment it is asked for. The API has the captions a video was given and those of
+            # the language spoken in it, so a translation is not asked for, or paid.
+            if (error.status not in (403, 429) or 'tlang' in track or not track.get('v') or not track.get('lang')
+                    or info_dict.get('ext') not in WRITTEN):
+                raise
+            try:
+                read = SuprsonicYoutubeIE(self.ydl)._suprsonic_captions_read(
+                    f'https://www.youtube.com/watch?v={track["v"]}', track['v'], track['lang'], str(error))
+            except Unreachable as unreachable:
+                raise ExtractorError(f'{error}. {unreachable}', expected=True) from error
+            if not read.get('captions'):
+                raise
+        written = WRITTEN[info_dict['ext']](read['captions'].get('lines') or []).encode()
+        with open(filename, 'wb') as file:
+            file.write(written)
+        self._hook_progress({
+            'status': 'finished', 'filename': filename, 'downloaded_bytes': len(written), 'total_bytes': len(written)}, info_dict)
+        return True
+
+
 PROTOCOL_MAP[SuprsonicFD.PROTOCOL] = SuprsonicFD
+PROTOCOL_MAP[SuprsonicCaptionsFD.PROTOCOL] = SuprsonicCaptionsFD
+
+
+def cues(lines, point):
+    """Every line as a caption file has it: its times on one row and its words on the next."""
+    def clock(seconds):
+        ms = round(1000 * (seconds or 0))
+        return f'{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02}{point}{ms % 1000:03}'
+    for line in lines:
+        yield f'{clock(line.get("start"))} --> {clock(line.get("end"))}\n{" ".join((line.get("text") or "").split())}\n'
+
+
+# The kinds of caption file that can be written from the API's lines. yt-dlp takes the last when none is asked for, as it
+# does with YouTube's own.
+WRITTEN = {
+    'json3': lambda lines: json.dumps({'wireMagic': 'pb3', 'events': [{
+        'tStartMs': round(1000 * (line.get('start') or 0)),
+        'dDurationMs': round(1000 * ((line.get('end') or 0) - (line.get('start') or 0))),
+        'segs': [{'utf8': line.get('text') or ''}]} for line in lines]}, ensure_ascii=False),
+    'srt': lambda lines: '\n'.join(f'{number}\n{cue}' for number, cue in enumerate(cues(lines, ','), 1)),
+    'vtt': lambda lines: '\n'.join(['WEBVTT\n', *cues(lines, '.')]),
+}
+
+
+def languages_asked(patterns):
+    """--sub-langs as languages to ask the API for, one request each: "en,en.*,en-orig,-live_chat" is English once. No
+    choice, "all", or a pattern that names no language is the one spoken in the video."""
+    languages = []
+    for pattern in patterns or []:
+        name = pattern.strip().removesuffix('-orig')
+        if not name or name.startswith('-') or name == 'live_chat':
+            continue
+        starts_with = re.match(r'[A-Za-z]{2,3}(?![A-Za-z])', name)
+        language = SPOKEN if name == 'all' or not starts_with else name if LANGUAGE.fullmatch(name) else starts_with[0]
+        if language not in languages:
+            languages.append(language)
+    return languages or [SPOKEN]
 
 
 def merged(quality, height, url, **fields):
@@ -135,6 +211,7 @@ def with_suprsonic(extractor):
 
     class PluginIE(extractor, plugin_name='suprsonic'):
         _suprsonic_refusal = _suprsonic_page = None
+        _suprsonic_site = extractor
 
         # Settings
 
@@ -179,7 +256,7 @@ def with_suprsonic(extractor):
                 if info.get('entries') or (playable(info['formats']) if 'formats' in info else not refusals):
                     refused = self._suprsonic_file_refused(info)
                     if not refused:
-                        return info
+                        return self._suprsonic_captions_watched(info)
                     refusals.append(f'{info["id"]}: the site let yt-dlp read the video and {refused}')
                 original = refusals[-1] if refusals else 'Only images are available for this video'
                 if not isinstance(original, ExtractorError):
@@ -190,6 +267,7 @@ def with_suprsonic(extractor):
                 info.update({name: value for name, value in owner(self._suprsonic_page).items() if not info.get(name)})
             video_id = info.get('id') or self.get_temp_id(url) or self._generic_id(url)
             try:
+                info = self._suprsonic_captions_added(url, video_id, info, refusal)
                 return {**info, **self._suprsonic_video(url, video_id, info, refusal)}
             except Unreachable as error:
                 # The first refusal stays the cause, and out of the message: yt-dlp would add it there whole.
@@ -239,6 +317,86 @@ def with_suprsonic(extractor):
                 if not stand_ins:
                     return None
                 info['formats'] = [part for part in info['formats'] if part.get('url') not in stand_ins]
+
+        # The captions
+
+        def _suprsonic_captions_wanted(self):
+            """Whether this run asks for captions that Suprsonic may be asked for. A run that also downloads the video is
+            left without them unless captions=always, so that what a program pays for each video it saves stays as it was."""
+            params, setting = self._downloader.params, self._suprsonic_setting('captions', 'alone')
+            if setting == 'never' or self._suprsonic_site not in (YoutubeIE, TikTokIE):
+                return False
+            if params.get('listsubtitles'):
+                return True
+            written = params.get('writesubtitles') or params.get('writeautomaticsub')
+            return bool(written and not params.get('simulate') and (params.get('skip_download') or setting == 'always'))
+
+        def _suprsonic_captions_watched(self, info):
+            """`info` with YouTube's own caption files fetched by a downloader that has an answer when they are refused."""
+            if self._suprsonic_captions_wanted():
+                for kind in ('subtitles', 'automatic_captions'):
+                    for track in (part for tracks in (info.get(kind) or {}).values() for part in tracks):
+                        if '/api/timedtext' in (track.get('url') or '') and not track.get('protocol'):
+                            track['protocol'] = SuprsonicCaptionsFD.PROTOCOL
+            return info
+
+        def _suprsonic_captions_added(self, url, video_id, info, refusal):
+            """`info` of a refused video, with its captions where this run asks for them and the site gave none."""
+            if not self._suprsonic_captions_wanted():
+                return info
+            if info.get('subtitles') or info.get('automatic_captions'):
+                return self._suprsonic_captions_watched(info)
+            patterns = self.get_param('subtitleslangs') or []
+            given, heard = {}, {}
+            for language in languages_asked(patterns):
+                try:
+                    read = self._suprsonic_captions_read(url, video_id, language, refusal)
+                except Unreachable as error:
+                    if self.get_param('skip_download') or self.get_param('listsubtitles'):
+                        raise
+                    self.report_warning(f'{error}', video_id=video_id)
+                    break
+                info = {**{
+                    'title': read.get('title'), 'uploader': read.get('uploader'), 'view_count': int_or_none(read.get('view_count')),
+                    'upload_date': (read.get('upload_date') or '').replace('-', '') or None,
+                    'duration': float_or_none(read.get('duration_seconds')), 'thumbnail': url_or_none(read.get('thumbnail_url')),
+                }, **{name: value for name, value in info.items() if value is not None}}
+                captions = read.get('captions')
+                if captions:
+                    # yt-dlp takes a language by the name it was asked for, such as "en" where the video says "en-US".
+                    name = captions.get('language') or language
+                    if language != SPOKEN and not any(re.fullmatch(pattern, name) for pattern in patterns):
+                        name = language
+                    tracks = [{'ext': ext, 'data': write(captions.get('lines') or []), 'name': 'through Suprsonic'}
+                              for ext, write in WRITTEN.items()]
+                    heard[name] = tracks
+                    if not captions.get('automatic'):
+                        given[name] = tracks
+                elif not read.get('captions_languages'):
+                    break  # it has none in any language
+            if heard and not given and self.get_param('writesubtitles') and not self.get_param('writeautomaticsub'):
+                self.to_screen(f'{video_id}: its captions were written by a machine: --write-auto-subs saves those')
+            return {**info, 'subtitles': given, 'automatic_captions': heard}
+
+        def _suprsonic_captions_read(self, url, video_id, language, refusal=None):
+            """What the API answers about a video's captions in one language: their lines, or the languages it does have."""
+            if not url_or_none(url):  # yt-dlp also takes a YouTube video by its id alone
+                url = f'https://www.youtube.com/watch?v={video_id}'
+            key, spent = self._suprsonic_allowed(CAPTIONS)
+            which = 'captions' if language == SPOKEN else f'"{language}" captions'
+            self.to_screen(f'{video_id}: {refusal + ". " if refusal else ""}Fetching its {which} through Suprsonic (1 credit)')
+            read, credits = self._suprsonic_answer(
+                CAPTIONS_API, {'url': url, 'captions': language, 'caption_times': True}, video_id, key)
+            spent.append(credits)
+            captions, others = read.get('captions') or {}, read.get('captions_languages') or []
+            if captions:
+                said = f'{len(captions.get("lines") or [])} lines of "{captions.get("language")}" captions delivered'
+            elif others:
+                said = f'no "{language}" captions. It has {", ".join(others[:20])}: choose with --sub-langs'
+            else:
+                said = 'this video has no captions'
+            self.to_screen(f'{video_id}: {said}, {credits} credit{"" if credits == 1 else "s"}')
+            return read
 
         # The file
 
@@ -293,25 +451,29 @@ def with_suprsonic(extractor):
                 'formats': formats,
             }
 
-        def _suprsonic_fetch(self, url, video_id, wanted, quality, refusal=None):
-            """The record of the file, made and paid for."""
+        def _suprsonic_allowed(self, wanted):
+            """The key to ask with, and the list of what this run has spent so far."""
             key = self._suprsonic_key()
             if not key:
                 page = KEY_PAGE.format(self._suprsonic_via().partition('/')[0] or 'yt-dlp')
                 raise Unreachable(
-                    f'Suprsonic can fetch it: set SUPRSONIC_API_KEY to a key from {page} (25 free credits, '
-                    f'{CREDITS[wanted]} a file)', 'no_key', page)
+                    f'Suprsonic can fetch {"its captions" if wanted == CAPTIONS else "it"}: set SUPRSONIC_API_KEY to a key from '
+                    f'{page} (25 free credits, {CREDITS[wanted]} a {"video" if wanted == CAPTIONS else "file"})', 'no_key', page)
             limit = int_or_none(self._suprsonic_setting('max_credits'))
             spent = self._downloader.__dict__.setdefault('_suprsonic_spent', [])
             if limit is not None and sum(spent) + CREDITS[wanted] > limit:
                 raise Unreachable(
                     f'Not fetched through Suprsonic: this run has used {sum(spent)} of its max_credits={limit}', 'limit')
+            return key, spent
 
+        def _suprsonic_fetch(self, url, video_id, wanted, quality, refusal=None):
+            """The record of the file, made and paid for."""
+            key, spent = self._suprsonic_allowed(wanted)
             self.to_screen(
                 f'{video_id}: {refusal + ". " if refusal else ""}Fetching it through Suprsonic '
                 f'({CREDITS[wanted]} credits if it arrives)')
-            data, credits = self._suprsonic_file(
-                {'url': url, 'format': wanted, **({'quality': quality} if wanted == 'mp4' else {})}, video_id, key)
+            data, credits = self._suprsonic_answer(
+                API, {'url': url, 'format': wanted, **({'quality': quality} if wanted == 'mp4' else {})}, video_id, key)
             spent.append(credits)
             if not url_or_none(data.get('download_url')):
                 raise Unreachable('Suprsonic answered without a file')
@@ -371,13 +533,13 @@ def with_suprsonic(extractor):
             quality = next(q for q, height in QUALITIES.items() if height == best['height'])
             return 'mp4', quality, any(part['acodec'] == 'none' for part in pictures)
 
-        def _suprsonic_file(self, body, video_id, key):
-            """The finished file's record and what it cost. A long video is asked for again until it is ready: asking
+        def _suprsonic_answer(self, api, body, video_id, key):
+            """The API's finished answer and what it cost. A long video is asked for again until it is ready: asking
             is free, and asking again for the same file never starts or charges a second one."""
             until, failures = time.monotonic() + LONGEST_WAIT, 0
             while True:
                 answer = self._download_json(
-                    Request(API, data=json.dumps(body).encode(), extensions={'timeout': ANSWERS_WITHIN}, headers={
+                    Request(api, data=json.dumps(body).encode(), extensions={'timeout': ANSWERS_WITHIN}, headers={
                         'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
                         'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))}),
                     video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True)
@@ -389,9 +551,9 @@ def with_suprsonic(extractor):
                     pause = int_or_none(data.get('retry_after_seconds'), default=20)
                     body = {'job_id': data['job_id']} if data.get('job_id') else body
                     self.to_screen(f'{video_id}: Suprsonic is still making the file, asking again in {pause} seconds')
-                elif error.get('status') == 429:
+                elif error.get('status') == 429 or error.get('code') == 'busy':
                     pause = int_or_none(error.get('retry_after_seconds'), default=60)
-                    self.to_screen(f'{video_id}: too many requests to Suprsonic in a minute, going on in {pause} seconds')
+                    self.to_screen(f'{video_id}: too many requests to Suprsonic at once, going on in {pause} seconds')
                 elif error:
                     link = error.get('payment_url')
                     raise Unreachable(self._suprsonic_reason(error), 'no_credits' if link else 'failed', link)

@@ -68,6 +68,15 @@ spawn("yt-dlp", [...args, "-o", "video.mp4", "https://www.youtube.com/watch?v=aq
 If you give the process an `env` of its own, pass `SUPRSONIC_API_KEY` along in it. `args` is `--plugin-dirs` with this package's folder
 and a word that says the request came from Node. `pluginDir` is that folder alone.
 
+## Only the transcript
+
+A run that saves captions and no video works the same way, for 1 credit a language:
+
+```js
+spawn("yt-dlp", [...args, "--write-auto-subs", "--skip-download", "--sub-langs", "en", "-o", "%(id)s",
+  "https://www.youtube.com/watch?v=jNQXAC9IVRw"], { stdio: "inherit" }); // jNQXAC9IVRw.en.vtt
+```
+
 ## What works on a server
 
 On 25 December 2026 we asked for eight public YouTube videos from eight of GitHub's cloud machines, with the lines above and without
@@ -90,8 +99,12 @@ The 8 are the same video on each machine. For the other 56, yt-dlp said "Sign in
 | Its sound only (`-f ba` or `-x`) | 2 credits |
 | The same file again within an hour | nothing |
 
-500 credits are $9 once, and do not expire: about 166 videos. Monthly plans bring a video to about $0.03
-([prices](https://suprsonic.ai/plans?utm_source=yt-dlp-node&utm_medium=readme)).
+500 credits are $9 once (~166 videos) and do not expire, 2,500 credits are $29 (~833 videos), and the
+[Pro Annual Pass](https://suprsonic.ai/get-api-key?buy_pack=annual_pro_290&utm_source=yt-dlp-node&utm_medium=readme) is $290 once for
+24,000 non-expiring credits (+17% bonus, ~8,000 videos, saving $58 vs 12 months of Pro). Monthly plans bring a video to about $0.03
+([prices](https://suprsonic.ai/plans?utm_source=yt-dlp-node&utm_medium=readme)). Try live without signing up in the
+[Suprsonic API Playground](https://suprsonic.ai/playground?utm_source=yt-dlp-node&utm_medium=readme) or read
+[Developer Briefs](https://suprsonic.ai/briefs?utm_source=yt-dlp-node&utm_medium=readme).
 
 ## Settings
 

@@ -40,6 +40,23 @@ curl -L -o ~/.config/yt-dlp/plugins/yt-dlp-suprsonic.zip \
   https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
 ```
 
+## Only the transcript
+
+A run that saves captions and no video works the same way. This is what most scripts, AI agents and tools such as
+[Fabric](https://github.com/danielmiessler/fabric) do to read a video:
+
+```
+$ yt-dlp --write-auto-subs --skip-download --sub-langs en "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+[youtube+suprsonic] jNQXAC9IVRw: Sign in to confirm you’re not a bot. Fetching its "en" captions through Suprsonic (1 credit)
+[youtube+suprsonic] jNQXAC9IVRw: 6 lines of "en" captions delivered, 1 credit
+[info] Writing video subtitles to: Me at the zoo [jNQXAC9IVRw].en.vtt
+```
+
+It also steps in when YouTube lets yt-dlp read the video and then answers its captions with
+`Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests`. You get VTT, SRT or JSON3, as `--sub-format` says,
+each line once, without the repeats of YouTube's own automatic VTT. Each language in `--sub-langs` is one credit; with none
+named, or with `all`, it is the language spoken in the video. YouTube and TikTok; no machine translations.
+
 ## In Python
 
 Nothing to import. yt-dlp finds the plugin by itself:
@@ -111,8 +128,9 @@ more is charged, unless you switched on automatic refills in your account.
 | A video yt-dlp gets by itself | nothing, Suprsonic is not asked |
 | A video through Suprsonic | 3 credits, whatever its length (up to 12 hours and 2 GB) |
 | Its sound only (`-x`, `-f bestaudio`) | 2 credits |
-| A video that does not arrive | nothing |
-| `-F`, `--simulate`, `--skip-download`, and printing a video's title or date (`--print`) | nothing |
+| Its captions only (`--skip-download` with `--write-subs` or `--write-auto-subs`, or `--list-subs`) | 1 credit a language |
+| A video that does not arrive, or one that has no captions | nothing |
+| `-F`, `--simulate`, `--skip-download` without captions, and printing a video's title or date (`--print`) | nothing |
 | Printing the link of the file itself (`-g`, `--print urls`) | as the video, since the file is made for it |
 
 500 credits are $9 once, and do not expire: about 166 videos. Larger non-expiring packs bring the cost down further ($29 Developer Pack for 2,500 credits / ~833 videos, or the [$290 Pro Annual Pass](https://suprsonic.ai/get-api-key?buy_pack=annual_pro_290&utm_source=yt-dlp&utm_medium=readme) for 24,000 credits / ~8,000 videos, save $58 vs monthly). Prefer a monthly allowance? Start with a free 7-day Pro trial (300 credits, $0 today, then $29/mo for 2,000 credits) or test transcripts live with zero login in the [Interactive API Playground](https://suprsonic.ai/playground?cap=captions&utm_source=yt-dlp&utm_medium=readme) ([all prices](https://suprsonic.ai/plans?utm_source=yt-dlp&utm_medium=readme)).
@@ -126,6 +144,7 @@ All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or 
 |---|---|
 | `mode` | `fallback` (default) asks Suprsonic only after the site refused: the page, or the file, with `HTTP Error 403: Forbidden` or a few bytes in its place. `always` asks it first, which saves the refused attempt where you know the site is blocked. `never` turns it off. |
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
+| `captions` | `alone` (default) asks for captions when the run saves nothing else. `always` asks for them beside a video too, for 1 credit more. `never` leaves them to yt-dlp. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
 | `api_key` | The key, when it is not in `SUPRSONIC_API_KEY`. |
 | `via` | For a program that runs yt-dlp: its own name and version, such as `my-app/1.0`, sent along with the key. |
@@ -136,8 +155,9 @@ YouTube (videos and Shorts, and every video of a playlist or channel), TikTok, I
 else yt-dlp reads is untouched.
 
 What you get is one MP4 (H.264 and AAC wherever the site has it) or an M4A. Private videos, members-only videos, live
-streams that are still running and videos under copy protection are not delivered. Subtitles, thumbnails and metadata
-are yt-dlp's own work: they are there when the site let it read them.
+streams that are still running and videos under copy protection are not delivered. Thumbnails and metadata are yt-dlp's
+own work: they are there when the site let it read them. Captions beside a video are as well, unless you set
+`captions=always`.
 
 ## Do you need it?
 

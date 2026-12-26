@@ -1,0 +1,32 @@
+name: Captions on a server YouTube blocks
+
+# The transcripts of the same videos on one of GitHub's cloud machines, without the plugin and with it: by yt-dlp, and by
+# Fabric, which runs yt-dlp for the transcript of a video.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  captions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: denoland/setup-deno@v2
+      - run: pip install -q -U "yt-dlp[default]" . && yt-dlp --version
+      - name: Fabric
+        run: |
+          gh release download --repo danielmiessler/fabric --pattern 'fabric_Linux_x86_64.tar.gz' --output fabric.tar.gz
+          tar -xzf fabric.tar.gz fabric && sudo mv fabric /usr/local/bin/fabric
+          mkdir -p ~/.config/fabric && touch ~/.config/fabric/.env && fabric --version
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: python tests/captions.py
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}

@@ -24,7 +24,7 @@ class Api(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        self.asked.append({**body, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
+        self.asked.append({**body, 'path': self.path, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
         threading.Event().wait(self.holds)
         status, answer = self.answers.pop(0)
         self.send_response(status)
@@ -38,6 +38,11 @@ class Api(BaseHTTPRequestHandler):
             self.send_header('Content-Length', '1')
             self.end_headers()
             self.wfile.write(b'B')
+            return
+        if self.path.startswith('/api/timedtext'):
+            self.send_response(429 if 'busy' in self.path else 200)
+            self.end_headers()
+            self.wfile.write(b'' if 'busy' in self.path else b'WEBVTT from the site')
             return
         wants_the_page = self.path == '/from-the-page' and self.headers['Referer'] != 'https://site.test/abc'
         self.send_response(403 if self.path == '/403' or wants_the_page else 200)
@@ -55,6 +60,7 @@ def api(monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}'
     monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
+    monkeypatch.setattr(suprsonic, 'CAPTIONS_API', f'{base}/v1/video/info')
     monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
     monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
     Api.answers, Api.asked, Api.holds = [], [], 0
@@ -73,7 +79,7 @@ def refused(status, detail, **more):
     return status, {'success': False, 'error': {'status': status, 'title': 'No', 'detail': detail, **more}}
 
 
-def run(native, tmp_path=None, download=False, args=None, **params):
+def run(native, tmp_path=None, download=False, args=None, site=None, **params):
     """`native` stands for what the site let yt-dlp have; a string is its refusal, met after the metadata was read."""
 
     class SiteIE(InfoExtractor):
@@ -90,7 +96,9 @@ def run(native, tmp_path=None, download=False, args=None, **params):
     ydl = yt_dlp.YoutubeDL({
         'quiet': True, 'no_warnings': True, 'extractor_args': {'suprsonic': args or {}},
         **({'outtmpl': str(tmp_path / '%(id)s.%(ext)s')} if tmp_path else {}), **params}, auto_init=False)
-    ydl.add_info_extractor(suprsonic.with_suprsonic(SiteIE)())
+    plugin = suprsonic.with_suprsonic(SiteIE)
+    plugin._suprsonic_site = site or SiteIE
+    ydl.add_info_extractor(plugin())
     return ydl.extract_info('https://site.test/abc', download=download)
 
 
@@ -412,3 +420,122 @@ late.join()
 print(len(yt_dlp.YoutubeDL({'quiet': True})._ies) > 1000)
 """
     assert subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=60).stdout.strip() == "True"
+
+
+def words(language='en', automatic=True, others=(), credits=1, **data):
+    """What the API answers about a video's captions; no `language` is a video without them in the one asked for."""
+    return 200, {'success': True, 'credits_used': credits, 'data': {
+        'title': 'Title of the API', 'uploader': 'jawed', 'upload_date': '2005-04-24', 'duration_seconds': 19,
+        'captions': {'language': language, 'automatic': automatic, 'lines': [
+            {'start': 1.2, 'end': 3.36, 'text': 'here we are, in\nfront'}, {'start': 3725.32, 'end': 3727.97, 'text': 'of the elephants'}],
+        } if language else None, 'captions_languages': list(others), **data}}
+
+
+ONLY_CAPTIONS = {'download': True, 'skip_download': True, 'site': suprsonic.YoutubeIE}
+
+
+def saved(tmp_path):
+    return sorted(path.name for path in tmp_path.iterdir())
+
+
+def test_a_run_that_saves_only_captions_gets_those_of_a_refused_video(api, tmp_path):
+    api.answers = [words()]
+    info = run(BLOCKED, tmp_path, writeautomaticsub=True, subtitleslangs=['en', 'en.*'], **ONLY_CAPTIONS)
+    assert saved(tmp_path) == ['abc.en.vtt']
+    assert (tmp_path / 'abc.en.vtt').read_text() == (
+        'WEBVTT\n\n00:00:01.200 --> 00:00:03.360\nhere we are, in front\n\n01:02:05.320 --> 01:02:07.970\nof the elephants\n')
+    assert len(api.asked) == 1 and api.asked[0]['path'] == '/v1/video/info'
+    assert (api.asked[0]['captions'], api.asked[0]['caption_times']) == ('en', True)
+    assert (info['title'], info['uploader'], info['upload_date']) == ('Title of the site', 'Someone', '20050424')
+
+
+@pytest.mark.parametrize(('kind', 'holds'), [
+    ('srt', '1\n00:00:01,200 --> 00:00:03,360\nhere we are, in front\n\n2\n01:02:05,320 --> '),
+    ('json3', '{"wireMagic": "pb3", "events": [{"tStartMs": 1200, "dDurationMs": 2160, "segs": [{"utf8": "here we are, in'),
+    ('ttml/best', 'WEBVTT'),
+])
+def test_the_kinds_of_caption_file(api, tmp_path, kind, holds):
+    api.answers = [words()]
+    run(BLOCKED, tmp_path, writeautomaticsub=True, subtitlesformat=kind, **ONLY_CAPTIONS)
+    assert next(tmp_path.iterdir()).read_text().startswith(holds)
+
+
+@pytest.mark.parametrize(('patterns', 'asked'), [
+    (None, ['original']), (['all', '-live_chat'], ['original']), (['.*'], ['original']), (['en-orig', 'en'], ['en']),
+    (['en-US', 'nl.*', 'zh-Hans'], ['en-US', 'nl', 'zh-Hans']), (['en-.*'], ['en']),
+])
+def test_the_languages_asked_for(patterns, asked):
+    assert suprsonic.languages_asked(patterns) == asked
+
+
+def test_a_language_is_saved_under_the_name_it_was_asked_by(api, tmp_path):
+    api.answers = [words('en-US', automatic=False), words('nl')]
+    run(BLOCKED, tmp_path, writesubtitles=True, writeautomaticsub=True, subtitleslangs=['en', 'nl.*'], **ONLY_CAPTIONS)
+    assert saved(tmp_path) == ['abc.en.vtt', 'abc.nl.vtt']
+
+
+def test_a_video_without_captions_is_asked_about_once_and_one_in_another_language_names_it(api, tmp_path, capsys):
+    api.answers = [words(None, credits=0)]
+    run(BLOCKED, tmp_path, writeautomaticsub=True, subtitleslangs=['en', 'nl'], quiet=False, **{
+        name: value for name, value in ONLY_CAPTIONS.items()})
+    assert len(api.asked) == 1 and 'this video has no captions, 0 credits' in capsys.readouterr().out
+    api.answers = [words(None, others=['nl', 'de'])]
+    run(BLOCKED, tmp_path, writeautomaticsub=True, subtitleslangs=['en'], quiet=False, **ONLY_CAPTIONS)
+    assert 'no "en" captions. It has nl, de: choose with --sub-langs, 1 credit' in capsys.readouterr().out
+    assert saved(tmp_path) == []
+
+
+def test_captions_by_a_machine_are_not_passed_off_as_written_ones(api, tmp_path, capsys):
+    api.answers = [words(automatic=True)]
+    run(BLOCKED, tmp_path, writesubtitles=True, quiet=False, **ONLY_CAPTIONS)
+    assert saved(tmp_path) == [] and '--write-auto-subs saves those' in capsys.readouterr().out
+
+
+def test_captions_that_cannot_be_had_leave_the_refusal_standing(api, tmp_path, monkeypatch):
+    api.answers = [refused(402, 'You are out of credits.', payment_url='https://suprsonic.ai/pay')]
+    with pytest.raises(DownloadError, match='not a bot.*out of credits. https://suprsonic.ai/pay'):
+        run(BLOCKED, tmp_path, writeautomaticsub=True, **ONLY_CAPTIONS)
+    monkeypatch.delenv('SUPRSONIC_API_KEY')
+    with pytest.raises(DownloadError, match='not a bot.*its captions: set SUPRSONIC_API_KEY.*25 free credits, 1 a video'):
+        run(BLOCKED, tmp_path, writeautomaticsub=True, **ONLY_CAPTIONS)
+
+
+def test_a_video_that_is_saved_costs_what_it_did_unless_its_captions_are_asked_for_too(api, tmp_path):
+    both = {'download': True, 'writeautomaticsub': True, 'site': suprsonic.YoutubeIE}
+    api.answers = [done(api)]
+    run(BLOCKED, tmp_path / 'one', **both)
+    assert [asked['path'] for asked in api.asked] == ['/v1/video/download']
+    api.answers = [words(), done(api)]
+    run(BLOCKED, tmp_path / 'two', args={'captions': ['always']}, **both)
+    assert saved(tmp_path / 'two') == ['abc.en.vtt', 'abc.mp4']
+    api.answers = [refused(502, 'No words.'), done(api)]
+    run(BLOCKED, tmp_path / 'three', args={'captions': ['always']}, **both)
+    assert saved(tmp_path / 'three') == ['abc.mp4']
+
+
+def test_captions_are_left_alone_where_nobody_asks_for_them_or_the_api_has_none(api, tmp_path):
+    captions = {**ONLY_CAPTIONS, 'writeautomaticsub': True}
+    run(BLOCKED, tmp_path, args={'captions': ['never']}, **captions)
+    run(BLOCKED, tmp_path, **{**captions, 'site': suprsonic.VimeoIE})
+    run(BLOCKED, tmp_path, **ONLY_CAPTIONS)
+    run(BLOCKED, tmp_path, **captions, simulate=True)
+    assert api.asked == []
+
+
+def own_captions(api, address):
+    track = {'ext': 'vtt', 'url': f'{api.base}/api/timedtext?v=abc&lang=en&{address}'}
+    return {**OWN, 'automatic_captions': {'en': [track]}}
+
+
+def test_a_caption_file_the_site_gives_is_the_sites(api, tmp_path):
+    run(own_captions(api, 'fmt=vtt'), tmp_path, writeautomaticsub=True, **ONLY_CAPTIONS)
+    assert (tmp_path / 'abc.en.vtt').read_text() == 'WEBVTT from the site' and api.asked == []
+
+
+def test_a_caption_file_refused_with_429_is_asked_for_and_a_translation_is_not(api, tmp_path):
+    api.answers = [words()]
+    run(own_captions(api, 'busy=1'), tmp_path, writeautomaticsub=True, **ONLY_CAPTIONS)
+    assert 'of the elephants' in (tmp_path / 'abc.en.vtt').read_text() and len(api.asked) == 1
+    with pytest.raises(DownloadError, match='HTTP Error 429'):
+        run(own_captions(api, 'busy=1&tlang=nl'), tmp_path / 'two', writeautomaticsub=True, **ONLY_CAPTIONS)
+    assert len(api.asked) == 1

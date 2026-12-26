@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yt-dlp-suprsonic"
-version = "0.1.9"
-description = "yt-dlp plugin for servers that YouTube blocks: when a site answers \"Sign in to confirm you're not a bot\", the video comes through Suprsonic's API instead. YouTube, TikTok, Instagram, Facebook, X and Vimeo."
+version = "0.2.0"
+description = "yt-dlp plugin for servers that YouTube blocks: when a site answers \"Sign in to confirm you're not a bot\", the video or its captions come through Suprsonic's API instead. YouTube, TikTok, Instagram, Facebook, X and Vimeo."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Suprsonic", email = "support@suprsonic.ai" }]
-keywords = ["yt-dlp", "yt-dlp-plugin", "youtube", "youtube-downloader", "sign-in-to-confirm-youre-not-a-bot", "not-a-bot", "po-token", "tiktok", "instagram", "video-download-api", "proxy", "suprsonic"]
+keywords = ["yt-dlp", "yt-dlp-plugin", "youtube", "youtube-downloader", "sign-in-to-confirm-youre-not-a-bot", "not-a-bot", "youtube-transcript", "youtube-subtitles", "http-error-429", "po-token", "tiktok", "instagram", "video-download-api", "proxy", "suprsonic"]
 classifiers = [
     "Environment :: Plugins",
     "Intended Audience :: Developers",
