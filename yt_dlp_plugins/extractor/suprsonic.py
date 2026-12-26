@@ -9,7 +9,7 @@ TikTok the same way.
 
 The API key is read from SUPRSONIC_API_KEY, from --extractor-args "suprsonic:api_key=...", or from the file a sign-in left
 on this machine. In a terminal without one, the plugin shows a link that makes one and goes on with the download once it is
-allowed. See the README for the other settings (mode, captions, quality, max_credits).
+allowed. See the README for the other settings (mode, captions, quality, max_credits), which are read the same two ways.
 """
 
 import json
@@ -43,7 +43,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.2.3'
+__version__ = '0.2.4'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
@@ -320,14 +320,17 @@ def with_suprsonic(extractor):
         # Settings
 
         def _suprsonic_setting(self, name, default=None):
-            return (self._configuration_arg(name, [default], ie_key='suprsonic', casesense=True) or [default])[0]
+            """A setting of this run, or else of this machine: a program that runs yt-dlp may not let its user pass options
+            on, and takes SUPRSONIC_MAX_CREDITS beside the key."""
+            given = self._configuration_arg(name, [None], ie_key='suprsonic', casesense=True) or [None]
+            return given[0] or os.environ.get(f'SUPRSONIC_{name.upper()}') or default
 
         def _suprsonic_via(self):
             """The program that runs yt-dlp, as "name/version", when it says who it is."""
             return ''.join(c for c in self._suprsonic_setting('via') or '' if c.isalnum() or c in '-._/')[:60]
 
         def _suprsonic_key(self):
-            return ((self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or '').strip()
+            return ((self._suprsonic_setting('api_key') or '').strip()
                     or self._downloader.__dict__.get('_suprsonic_signed_in') or saved_key())
 
         def _suprsonic_sign_in(self, wanted, refusal):
@@ -497,11 +500,12 @@ def with_suprsonic(extractor):
             return {**info, 'subtitles': given, 'automatic_captions': heard}
 
         def _suprsonic_captions_listed(self, url, video_id, info):
-            """`info` with its captions on offer, for a run that saves a video's details and nothing else: a program that
-            does so reads there which captions the video has, and a list without any says that it has none."""
+            """`info` with its captions on offer, for a run that saves or prints a video's details and nothing else: a program
+            that does so reads there which captions the video has, and a list without any says that it has none."""
             params = self._downloader.params
-            if (not params.get('writeinfojson') or not params.get('skip_download') or params.get('simulate')
-                    or self._suprsonic_setting('captions', 'alone') == 'never'
+            saved = params.get('writeinfojson') and params.get('skip_download') and not params.get('simulate')
+            printed = (params.get('dump_single_json') or params.get('forcejson')) and (params.get('simulate') or params.get('skip_download'))
+            if (not (saved or printed) or self._suprsonic_setting('captions', 'alone') == 'never'
                     or self._suprsonic_site not in (YoutubeIE, TikTokIE)
                     or info.get('subtitles') or info.get('automatic_captions')):
                 return info

@@ -1,35 +1,33 @@
-"""The yt-dlp calls of OpenBot's read_video (src/main/video-reader.ts, 26 December 2026): the details, the captions they list,
-and the video, from the release of yt-dlp that OpenBot downloads."""
+"""openbot.py <video> <folder>: the yt-dlp calls of OpenBot's read_video (src/main/video-reader.ts, 26 December 2026), made in
+its own image: the details, the captions they list, and the video, with the release of yt-dlp that OpenBot downloads."""
 import json
-import pathlib
 import subprocess
 import sys
-import urllib.request
+import time
 
 RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux'
-PROGRAM, OUT = pathlib.Path('/tmp/yt-dlp'), pathlib.Path('/out')
-urllib.request.urlretrieve(RELEASE, PROGRAM)
-PROGRAM.chmod(0o755)
+BASE = ['/tmp/yt-dlp', '--ignore-config', '--no-warnings', '--no-playlist']
 
 
-def run(*args):
-    done = subprocess.run([PROGRAM, '--ignore-config', '--no-warnings', '--no-playlist', *args], capture_output=True, text=True, check=False)
+def inside(*args, **options):
+    done = subprocess.run(['docker', 'exec', '-i', 'app', *args], capture_output=True, text=True, check=False, **options)
     if done.returncode:
         sys.exit(done.stderr)
     return done.stdout
 
 
-details = run('--dump-single-json', '--', sys.argv[1])
-info, saved = json.loads(details), pathlib.Path('/tmp/info.json')
-saved.write_text(details)
-print('DETAILS', info['title'], info.get('duration'), 'seconds, captions in', *(info.get('subtitles') or {}), '; from YouTube itself',
-      len(info.get('automatic_captions') or {}))
+began = time.monotonic()
+inside('sh', '-c', f'mkdir -p /tmp/out && curl -fsSL -o /tmp/yt-dlp {RELEASE} && chmod +x /tmp/yt-dlp')
+details = inside(*BASE, '--dump-single-json', '--', sys.argv[1])
+inside('sh', '-c', 'cat > /tmp/info.json', input=details)
+info = json.loads(details)
+print('DETAILS', info['title'], '|', info.get('duration'), 'seconds | captions:', *(info.get('subtitles') or {}))
 language = next((key for key in info.get('subtitles') or {} if key.split('-')[0] == (info.get('language') or 'en')), None)
 if language:
-    run('--load-info-json', str(saved), '--skip-download', '--write-subs', '--sub-langs', language, '--sub-format', 'vtt',
-        '--output', str(OUT / 'captions.%(ext)s'))
-    print('CAPTIONS', len(next(OUT.glob('captions.*')).read_text().split()), 'words')
-run('--load-info-json', str(saved), '--output', str(OUT / 'media.%(format_id)s.%(ext)s'), '--no-progress', '--no-part', '--no-mtime',
-    '--max-filesize', '500M')
-for file in OUT.glob('media.*'):
-    print('VIDEO', file.name, f'{file.stat().st_size / 1024 ** 2:.1f} MB')
+    inside(*BASE, '--load-info-json', '/tmp/info.json', '--skip-download', '--write-subs', '--sub-langs', language,
+           '--sub-format', 'vtt', '--output', '/tmp/out/captions.%(ext)s')
+    print('CAPTIONS', inside('sh', '-c', 'cat /tmp/out/captions.*').partition('-->')[2][:160].replace('\n', ' '))
+inside(*BASE, '--load-info-json', '/tmp/info.json', '--output', '/tmp/out/media.%(format_id)s.%(ext)s', '--no-progress', '--no-part',
+       '--no-mtime', '--max-filesize', '500M')
+print('VIDEO', inside('sh', '-c', 'ls -la /tmp/out/media.*'), f'after {time.monotonic() - began:.0f} s')
+subprocess.run(['docker', 'cp', '-q', 'app:/tmp/out/.', sys.argv[2]], check=True)

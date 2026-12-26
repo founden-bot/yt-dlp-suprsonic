@@ -210,7 +210,8 @@ more is charged, unless you switched on automatic refills in your account.
 ## Settings
 
 All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or in Python as
-`'extractor_args': {'suprsonic': {'NAME': ['VALUE']}}`.
+`'extractor_args': {'suprsonic': {'NAME': ['VALUE']}}`. In a program that passes no options on to yt-dlp, set them beside the key, in
+capitals: `SUPRSONIC_MAX_CREDITS=300`, `SUPRSONIC_QUALITY=720` (from 0.2.4).
 
 | Name | What it does |
 |---|---|

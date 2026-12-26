@@ -646,6 +646,25 @@ def test_a_program_that_saves_the_details_first_finds_the_captions_listed_and_pa
     assert (tmp_path / 'abc.mp4').read_bytes() == FILE and api.asked[-1]['quality'] == '720'
 
 
+def test_a_program_that_prints_the_details_first_finds_the_captions_listed_too(api, tmp_path):
+    """What OpenBot's read_video does: --dump-single-json, which also makes the file whose address it prints."""
+    api.answers = [done(api)] * 3
+    printed = {'simulate': True, 'dump_single_json': True, 'site': suprsonic.YoutubeIE}
+    info = run(BLOCKED, tmp_path / 'printed', **printed)
+    assert list(info['automatic_captions']) == ['und-orig'] and info['automatic_captions']['und-orig'][-1]['ext'] == 'vtt'
+    assert [asked['path'] for asked in api.asked] == ['/v1/video/download']
+    assert not run(BLOCKED, tmp_path / 'never', **printed, args={'captions': ['never']}).get('automatic_captions')
+    assert not run(BLOCKED, tmp_path / 'saved', forcejson=True, site=suprsonic.YoutubeIE).get('automatic_captions')  # it saves the video as well
+
+
+def test_a_setting_is_read_from_the_environment_where_a_program_passes_no_options_on(api, tmp_path, monkeypatch):
+    monkeypatch.setenv('SUPRSONIC_QUALITY', '360')
+    api.answers = [done(api)] * 2
+    run(BLOCKED, tmp_path / 'machine')
+    run(BLOCKED, tmp_path / 'run', args={'quality': ['480']})
+    assert [asked['quality'] for asked in api.asked] == ['360', '480']
+
+
 def test_captions_are_listed_only_where_a_video_is_refused_and_its_details_alone_are_saved(api, tmp_path):
     details = {**ONLY_CAPTIONS, 'writeinfojson': True}
     for name, native, given in (
