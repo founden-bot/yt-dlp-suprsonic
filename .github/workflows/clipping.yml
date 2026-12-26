@@ -1,0 +1,36 @@
+name: Programs that cut and dub videos, on a server YouTube blocks
+
+# OpenShorts, SupoClip, AI-Youtube-Shorts-Generator and VideoLingo, each with its own download code as its author ships it, on
+# one of GitHub's cloud machines: as it is, and with this plugin beside its yt-dlp. Nothing in them is changed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clipping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: denoland/setup-deno@v2
+      - run: |
+          sudo apt-get install -y -q ffmpeg > /dev/null
+          pip install -q -U "yt-dlp[default]" ruamel.yaml rich python-dotenv requests numpy pydantic tqdm httpx . && yt-dlp --version
+          python - <<'EOF'
+          import subprocess, sys
+          sys.argv = ['', '']
+          sys.path.insert(0, 'tests')
+          from clipping import PROGRAMS
+          for name, repository in PROGRAMS.items():
+              subprocess.run(['git', 'clone', '-q', '--depth', '1', f'https://github.com/{repository}', f'programs/{name}'], check=True)
+              print(name, subprocess.run(['git', '-C', f'programs/{name}', 'log', '-1', '--format=%h of %cs'], capture_output=True, text=True).stdout.strip())
+          EOF
+      - run: python tests/clipping.py programs
+        env:
+          SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
