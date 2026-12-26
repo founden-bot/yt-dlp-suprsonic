@@ -21,11 +21,14 @@ inside('sh', '-c', f'mkdir -p /tmp/out && curl -fsSL -o /tmp/yt-dlp {RELEASE} &&
 details = inside(*BASE, '--dump-single-json', '--', sys.argv[1])
 inside('sh', '-c', 'cat > /tmp/info.json', input=details)
 info = json.loads(details)
-print('DETAILS', info['title'], '|', info.get('duration'), 'seconds | captions:', *(info.get('subtitles') or {}))
-language = next((key for key in info.get('subtitles') or {} if key.split('-')[0] == (info.get('language') or 'en')), None)
-if language:
-    inside(*BASE, '--load-info-json', '/tmp/info.json', '--skip-download', '--write-subs', '--sub-langs', language,
-           '--sub-format', 'vtt', '--output', '/tmp/out/captions.%(ext)s')
+# OpenBot takes the captions in the video's own language: those a person wrote, or else the ones named "...-orig".
+written, heard = ([key for key in info.get(kind) or {} if key != 'live_chat'] for kind in ('subtitles', 'automatic_captions'))
+print('DETAILS', info['title'], '|', info.get('duration'), 'seconds | captions:', *written, *(key for key in heard if key.endswith('-orig')))
+own = [key for key in written if info.get('language') and key.split('-')[0] == info['language'].split('-')[0]]
+original = [key for key in heard if key.endswith('-orig')]
+if own or original:
+    inside(*BASE, '--load-info-json', '/tmp/info.json', '--skip-download', '--write-subs' if own else '--write-auto-subs',
+           '--sub-langs', (own or original)[0].replace('-', r'\-'), '--sub-format', 'vtt', '--output', '/tmp/out/captions.%(ext)s')
     print('CAPTIONS', inside('sh', '-c', 'cat /tmp/out/captions.*').partition('-->')[2][:160].replace('\n', ' '))
 inside(*BASE, '--load-info-json', '/tmp/info.json', '--output', '/tmp/out/media.%(format_id)s.%(ext)s', '--no-progress', '--no-part',
        '--no-mtime', '--max-filesize', '500M')
