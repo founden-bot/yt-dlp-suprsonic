@@ -57,6 +57,19 @@ It also steps in when YouTube lets yt-dlp read the video and then answers its ca
 each line once, without the repeats of YouTube's own automatic VTT. Each language in `--sub-langs` is one credit; with none
 named, or with `all`, it is the language spoken in the video. YouTube and TikTok; no machine translations.
 
+[A public run](https://github.com/founden-bot/yt-dlp-suprsonic/actions/runs/51883789788) on a GitHub cloud machine, 26 December 2026. YouTube
+refused that machine four of the five videos:
+
+| Program | Video | Without the plugin | With it |
+|---|---|---|---|
+| yt-dlp | `jNQXAC9IVRw` | nothing | the transcript, 39 words |
+| yt-dlp | `aircAruvnKk` | nothing | the transcript, 3,357 words |
+| yt-dlp | `UF8uR6Z6KLc` | nothing | the transcript, 2,298 words |
+| yt-dlp | `iG9CE55wbtY` | nothing | the transcript, 3,170 words |
+| yt-dlp | `dQw4w9WgXcQ` | the transcript | the transcript, from YouTube itself (no credit) |
+| Fabric | `jNQXAC9IVRw` | nothing | the transcript, 39 words |
+| Fabric | `aircAruvnKk` | nothing | the transcript, 3,357 words |
+
 ## In Python
 
 Nothing to import. yt-dlp finds the plugin by itself:
