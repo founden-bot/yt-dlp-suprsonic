@@ -1,0 +1,18 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "yt-dlp-suprsonic (Cloud-Safe yt-dlp Plugin, Node SDK & Docker Image)",
+  "description": "Drop-in yt-dlp plugin, Node.js wrapper, and daily multi-arch Docker image (suprsonicai/yt-dlp-suprsonic) that bypasses YouTube 'Sign in to confirm you're not a bot' blocks on AWS, GCP, Render, Railway, and Docker with $0 charged on failed downloads.",
+  "folders": [
+    "."
+  ],
+  "excludeFolders": [
+    ".git",
+    "node_modules",
+    "__pycache__"
+  ],
+  "rules": [
+    "Python: `pip install yt-dlp yt-dlp-suprsonic`. Node.js: `npm install yt-dlp-suprsonic`. Docker: `suprsonicai/yt-dlp-suprsonic`.",
+    "Set `SUPRSONIC_API_KEY` (25 free credits, no card: https://suprsonic.ai/get-api-key). Try live with zero login at https://suprsonic.ai/playground.",
+    "Hosted Video MCP Server: `https://suprsonic.ai/v1/mcp/video`. Failed calls cost $0; non-expiring packs start at $9 (500 credits); Pro Annual Pass is $290/year (24,000 credits)."
+  ]
+}
