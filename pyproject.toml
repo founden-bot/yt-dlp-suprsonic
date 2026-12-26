@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Suprsonic", email = "support@suprsonic.ai" }]
-keywords = ["yt-dlp", "yt-dlp-plugin", "youtube", "youtube-downloader", "sign-in-to-confirm-youre-not-a-bot", "not-a-bot", "youtube-transcript", "youtube-subtitles", "http-error-429", "po-token", "tiktok", "instagram", "video-download-api", "proxy", "suprsonic"]
+keywords = ["yt-dlp", "yt-dlp-plugin", "youtube", "youtube-downloader", "sign-in-to-confirm-youre-not-a-bot", "not-a-bot", "youtube-transcript", "youtube-subtitles", "http-error-429", "claude-video", "claude-code", "agent-skills", "po-token", "tiktok", "instagram", "video-download-api", "proxy", "suprsonic"]
 classifiers = [
     "Environment :: Plugins",
     "Intended Audience :: Developers",

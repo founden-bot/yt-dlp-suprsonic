@@ -25,7 +25,7 @@ def watched(video, plugin):
         done = subprocess.run(
             [sys.executable, WATCH, f'https://www.youtube.com/watch?v={video}', '--engine', 'local', '--no-whisper',
              '--max-frames', '20', '--out-dir', home],
-            capture_output=True, text=True, timeout=400, env={**os.environ, 'XDG_CONFIG_HOME': home})
+            capture_output=True, text=True, timeout=400, check=False, env={**os.environ, 'XDG_CONFIG_HOME': home})
         report = done.stdout
         pictures = sum(Path(path).is_file() and Path(path).stat().st_size > 0 for path in set(re.findall(r'`([^`]+\.jpg)`', report)))
         said = report.partition('## Transcript')[2].partition('\n## ')[0]

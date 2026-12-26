@@ -77,6 +77,31 @@ refused that machine four of the five videos:
 | Fabric | `jNQXAC9IVRw` | nothing | the transcript, 39 words |
 | Fabric | `aircAruvnKk` | nothing | the transcript, 3,357 words |
 
+## An agent that watches videos
+
+Skills that let Claude Code, Codex and other agents watch a video, such as
+[claude-video](https://github.com/bradautomates/claude-video) (`/watch`), run yt-dlp for it. On a cloud machine the agent then gets
+no pictures and no words: `Sign in to confirm you're not a bot`. Install the plugin beside the yt-dlp the skill uses, and leave the
+skill as it is:
+
+```bash
+pip install -U "yt-dlp[default]" yt-dlp-suprsonic
+export SUPRSONIC_API_KEY=omk_...
+```
+
+[A public run](https://github.com/founden-bot/yt-dlp-suprsonic/actions/runs/51976325001) on a GitHub cloud machine, 26 December 2026,
+with claude-video 0.3.2 as its author ships it:
+
+| Video | claude-video alone | With the plugin |
+|---|---|---|
+| `jNQXAC9IVRw` | nothing | 19 pictures, 39 words |
+| `aqz-KE-bpKQ` (10 minutes) | nothing | 20 pictures, 35 words |
+| `aircAruvnKk` (18 minutes) | nothing | 20 pictures, 3,357 words |
+| `dQw4w9WgXcQ` | 20 pictures, 487 words | the same, from YouTube itself (no credit) |
+
+A video is 3 credits and its captions 1. An agent without yt-dlp and FFmpeg can have the pictures and the transcript made for it
+instead: [video-watch](https://suprsonic.ai/apis/video-watch?utm_source=yt-dlp&utm_medium=readme), 5 credits for 10 minutes.
+
 ## In Python
 
 Nothing to import. yt-dlp finds the plugin by itself:
