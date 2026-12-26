@@ -33,6 +33,7 @@ from yt_dlp.globals import plugin_ies_overrides
 from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import (
+    DownloadCancelled,
     ExtractorError,
     UserNotLive,
     determine_protocol,
@@ -42,10 +43,10 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.2.2'
+__version__ = '0.2.3'
 
 API = 'https://suprsonic.ai/v1/video/download'
-CAPTIONS_API = 'https://suprsonic.ai/v1/video/info'
+DETAILS_API = 'https://suprsonic.ai/v1/video/info'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
 SIGN_IN_API = 'https://suprsonic.ai/v1/oauth/device'
 AUDIO = 'm4a'
@@ -64,6 +65,9 @@ LONGEST_WAIT = 20 * 60
 # The API holds a request open while it makes the file and answers within 90 seconds. yt-dlp's own patience with a silent
 # host is 20 seconds, which would hang up on every video that takes longer.
 ANSWERS_WITHIN = 150
+# A video's length is asked for on its own before the video is (see _suprsonic_length). A program that asks for it waits for
+# the answer, and some give up after 30 seconds. One that reads a whole channel goes on without after this many.
+LENGTH_WITHIN, LENGTHS_A_RUN = 25, 50
 
 # yt-dlp fills its list of sites on first use, and puts a copy of that list in its place whenever a thread loads plugins.
 # Downloads that start together could so be left with a copy made before the list was filled. Filled here, it never is.
@@ -513,7 +517,7 @@ def with_suprsonic(extractor):
             which = 'captions' if language == SPOKEN else f'"{language}" captions'
             self.to_screen(f'{video_id}: {refusal + ". " if refusal else ""}Fetching its {which} through Suprsonic (1 credit)')
             read, credits = self._suprsonic_answer(
-                CAPTIONS_API, {'url': url, 'captions': language, 'caption_times': True}, video_id, key)
+                DETAILS_API, {'url': url, 'captions': language, 'caption_times': True}, video_id, key)
             spent.append(credits)
             captions, others = read.get('captions') or {}, read.get('captions_languages') or []
             if captions:
@@ -554,9 +558,21 @@ def with_suprsonic(extractor):
             if params.get('listformats') or (
                     (params.get('simulate') or params.get('skip_download')) and not self._suprsonic_link_is_printed()):
                 # Nothing is downloaded, so nothing is fetched or charged: what could be, is listed (see SuprsonicFD).
-                return {'id': video_id, 'title': title, 'formats': [
+                return {'id': video_id, 'title': title, **self._suprsonic_length(url, video_id, info), 'formats': [
                     {**offer, 'protocol': SuprsonicFD.PROTOCOL} for offer in self._suprsonic_offers(url)
                     if not (params.get('listformats') and offer.get('preference'))]}
+            if params.get('match_filter'):
+                # A filter such as "duration<600" leaves out what it can see is too long, so it is shown the length before
+                # the file is made: a video it leaves out costs nothing, and yt-dlp then says itself that it did.
+                info = {**info, **self._suprsonic_length(url, video_id, info)}
+                try:
+                    left_out = self._downloader._match_entry({'id': video_id, 'webpage_url': url, **info, 'title': title}, silent=True)
+                except DownloadCancelled as error:
+                    left_out = error
+                if left_out is not None:
+                    return {'id': video_id, 'title': title, 'formats': [
+                        {**offer, 'protocol': SuprsonicFD.PROTOCOL} for offer in self._suprsonic_offers(url)], **{
+                            name: info[name] for name in ('duration',) if info.get(name)}}
 
             wanted, quality, in_halves = self._suprsonic_choice(url)
             data = self._suprsonic_fetch(url, video_id, wanted, quality, refusal)
@@ -577,6 +593,44 @@ def with_suprsonic(extractor):
                 'thumbnail': info.get('thumbnail') or url_or_none(data.get('thumbnail_url')),
                 'formats': formats,
             }
+
+        def _suprsonic_length(self, url, video_id, info):
+            """What a refused machine is not told about a video and a program may choose by, its length above all: the fields
+            of `info` this fills in. Many programs read that first and take no video without one. It is free, and where it
+            cannot be had everything goes on as it did."""
+            params, key = self._downloader.params, self._suprsonic_key()
+            asked = self._downloader.__dict__.setdefault('_suprsonic_lengths', [])
+            if info.get('duration') or not key or len(asked) >= LENGTHS_A_RUN or not self._suprsonic_length_is_read():
+                return {}
+            asked.append(video_id)
+            answer = self._download_json(
+                Request(DETAILS_API, data=json.dumps({'url': url, 'length_only': True}).encode(), extensions={'timeout': LENGTH_WITHIN},
+                        headers=self._suprsonic_headers(key)),
+                video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True)
+            told = traverse_obj(answer, ('data', {dict})) or {}
+            return {name: value for name, value in {
+                'duration': float_or_none(told.get('duration_seconds')),
+                'uploader': told.get('uploader'),
+                'upload_date': str(told.get('upload_date') or '').replace('-', '')[:8],
+                'thumbnail': url_or_none(told.get('thumbnail_url')),
+                'title': told.get('title'),
+            }.items() if value and not info.get(name)}
+
+        def _suprsonic_length_is_read(self):
+            """Whether this run has any use for it. One that prints titles, lists files or saves captions has none."""
+            params = self._downloader.params
+            if params.get('listformats'):
+                return False
+            if params.get('match_filter') or params.get('writeinfojson'):
+                return True
+            printed = [str(what) for name in ('forceprint', 'print_to_file') for whats in (params.get(name) or {}).values() for what in whats]
+            return any('duration' in what for what in printed) if printed else not (
+                params.get('writesubtitles') or params.get('writeautomaticsub'))
+
+        def _suprsonic_headers(self, key):
+            return {
+                'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
+                'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))}
 
         def _suprsonic_allowed(self, wanted, refusal=None):
             """The key to ask with, and the list of what this run has spent so far."""
@@ -667,9 +721,8 @@ def with_suprsonic(extractor):
             until, failures = time.monotonic() + LONGEST_WAIT, 0
             while True:
                 answer = self._download_json(
-                    Request(api, data=json.dumps(body).encode(), extensions={'timeout': ANSWERS_WITHIN}, headers={
-                        'Authorization': f'Bearer {key}', 'Content-Type': 'application/json',
-                        'User-Agent': ' '.join(filter(None, [self._suprsonic_via(), f'yt-dlp-suprsonic/{__version__}']))}),
+                    Request(api, data=json.dumps(body).encode(), extensions={'timeout': ANSWERS_WITHIN},
+                            headers=self._suprsonic_headers(key)),
                     video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True)
                 answer = answer if isinstance(answer, dict) else {}
                 data, error = answer.get('data') or {}, answer.get('error') or {}

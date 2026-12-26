@@ -1,16 +1,22 @@
 name: Programs that cut and dub videos, on a server YouTube blocks
 
 # OpenShorts, SupoClip, AI-Youtube-Shorts-Generator and VideoLingo, each with its own download code as its author ships it, on
-# one of GitHub's cloud machines: as it is, and with this plugin beside its yt-dlp. Nothing in them is changed.
+# one of GitHub's cloud machines: as it is, and with this plugin beside its yt-dlp. Nothing in them is changed. Then the two that
+# are run with Docker Compose, in the images they build, with the override file this plugin's README gives.
 
 on:
   workflow_dispatch:
+    inputs:
+      containers_only:
+        description: Only the two in their own images
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   clipping:
+    if: ${{ !inputs.containers_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -34,3 +40,38 @@ jobs:
       - run: python tests/clipping.py programs
         env:
           SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+  containers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: openshorts, repository: mutonby/openshorts, python: python}
+          - {program: supoclip, repository: FujiwaraChoki/supoclip, python: .venv/bin/python}
+    name: ${{ matrix.program }} in its own image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPRSONIC_API_KEY: ${{ secrets.SUPRSONIC_API_KEY }}
+      BACKEND_CPU_ONLY: "true"
+      VIDEO: https://www.youtube.com/watch?v=aqz-KE-bpKQ
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ matrix.repository }}
+          path: program
+      - run: |
+          pip install -q build && python -m build --wheel > /dev/null && cp dist/*.whl program/yt-dlp-suprsonic.zip
+          cp tests/clipping/${{ matrix.program }}.py program/try_it.py
+          touch program/.env
+      - run: docker compose build -q backend
+        working-directory: program
+      - name: As it ships
+        working-directory: program
+        run: docker compose run --rm --no-deps -T -v ./try_it.py:/app/try_it.py:ro backend ${{ matrix.python }} try_it.py "$VIDEO" 2>&1 | grep -E "^(LENGTH|FILE)|Sign in" | cut -c1-220 | sort -u
+      - name: With the override file
+        working-directory: program
+        run: |
+          cp ../tests/clipping/${{ matrix.program }}.yml docker-compose.override.yml
+          docker compose run --rm --no-deps -T -v ./try_it.py:/app/try_it.py:ro backend ${{ matrix.python }} try_it.py "$VIDEO" 2>&1 | grep -E "^(LENGTH|FILE)|uprsonic|Error" | cut -c1-220 | tail -12 | tee told
+          grep -q "^FILE.*mp4" told

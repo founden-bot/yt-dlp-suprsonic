@@ -24,10 +24,18 @@ FILE = b'0' * 2048
 
 class Api(BaseHTTPRequestHandler):
     answers, asked, holds = [], [], 0
+    # A video's length is free, so it is answered apart: `asked` holds what a run pays for.
+    length, lengths = {}, []
 
     def do_POST(self):
         sent = self.rfile.read(int(self.headers['Content-Length'])).decode()
         body = json.loads(sent) if sent.startswith('{') else dict(parse_qsl(sent))
+        if body.get('length_only'):
+            self.lengths.append(body['url'])
+            self.send_response(200 if self.length else 502)
+            self.end_headers()
+            self.wfile.write(json.dumps({'success': bool(self.length), 'data': self.length}).encode())
+            return
         self.asked.append({**body, 'path': self.path, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
         threading.Event().wait(self.holds)
         status, answer = self.answers.pop(0)
@@ -64,12 +72,12 @@ def api(monkeypatch, tmp_path_factory):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}'
     monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
-    monkeypatch.setattr(suprsonic, 'CAPTIONS_API', f'{base}/v1/video/info')
+    monkeypatch.setattr(suprsonic, 'DETAILS_API', f'{base}/v1/video/info')
     monkeypatch.setattr(suprsonic, 'SIGN_IN_API', f'{base}/v1/oauth/device')
     monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path_factory.mktemp('config')))
     monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
-    Api.answers, Api.asked, Api.holds = [], [], 0
+    Api.answers, Api.asked, Api.holds, Api.length, Api.lengths = [], [], 0, {}, []
     Api.base = base
     yield Api
     server.shutdown()
@@ -340,6 +348,34 @@ def test_a_look_at_the_formats_or_a_dry_run_costs_nothing(api):
     assert api.asked == []
     api.answers = [done(api)]
     run(BLOCKED, simulate=True, forceurl=True)
+    assert len(api.asked) == 1
+
+
+def test_a_program_that_checks_the_length_first_is_told_it_for_nothing(api, tmp_path, monkeypatch):
+    """SupoClip takes no video whose length it cannot read, and YouTube tells a refused machine none."""
+    api.length = {'duration_seconds': 635, 'upload_date': '2014-11-10', 'uploader': 'Not the one the site told', 'title': 'Nor this'}
+    info = run(BLOCKED, skip_download=True)
+    assert (info['duration'], info['upload_date'], info['uploader'], info['title']) == (635, '20141110', 'Someone', 'Title of the site')
+    assert run({'formats': [{'url': f'{api.base}/file'}]}, skip_download=True).get('duration') is None and len(api.lengths) == 1
+    for unread in ({'listformats': True}, {'simulate': True, 'forceprint': {'video': ['title']}}, {**ONLY_CAPTIONS, 'writesubtitles': True}):
+        api.answers = [words()]  # only the last of them asks for anything
+        run(BLOCKED, tmp_path, **unread)
+    monkeypatch.delenv('SUPRSONIC_API_KEY')
+    assert not run(BLOCKED, skip_download=True).get('duration') and len(api.lengths) == 1
+    monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
+    run(BLOCKED, simulate=True, forceprint={'video': ['%(title)s %(duration)s']})
+    api.length = {}  # what cannot be had holds nothing up
+    assert run(BLOCKED, skip_download=True)['format_id'].startswith('suprsonic-') and len(api.lengths) == 3
+    assert [asked.get('captions') for asked in api.asked] == ['original'], 'nothing here is paid for but those captions'
+
+
+def test_a_video_the_users_own_filter_leaves_out_is_not_paid_for(api, tmp_path):
+    api.length, api.answers = {'duration_seconds': 635}, [done(api)]
+    for filters, saved in ('duration<600', 0), ('duration>600', 1):
+        run(BLOCKED, tmp_path, download=True, match_filter=yt_dlp.utils.match_filter_func(filters))
+        assert (len(api.asked), len(list(tmp_path.iterdir()))) == (saved, saved)
+    with pytest.raises(yt_dlp.utils.DownloadCancelled):
+        run(BLOCKED, tmp_path, download=True, match_filter=yt_dlp.utils.match_filter_func(None, 'duration<600'))
     assert len(api.asked) == 1
 
 

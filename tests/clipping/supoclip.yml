@@ -1,0 +1,8 @@
+# docker-compose.override.yml, beside SupoClip's own docker-compose.yml: one part of it reads the link, another downloads it
+services:
+  backend: &suprsonic
+    environment:
+      SUPRSONIC_API_KEY: ${SUPRSONIC_API_KEY}
+    volumes:
+      - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
+  worker: *suprsonic

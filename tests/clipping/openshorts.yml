@@ -1,0 +1,7 @@
+# docker-compose.override.yml, beside OpenShorts' own docker-compose.yml
+services:
+  backend:
+    environment:
+      SUPRSONIC_API_KEY: ${SUPRSONIC_API_KEY}
+    volumes:
+      - ./yt-dlp-suprsonic.zip:/etc/yt-dlp/plugins/yt-dlp-suprsonic.zip:ro
