@@ -37,9 +37,16 @@ for video in VIDEOS:
     code, out, everything = run("summarize", f"https://youtu.be/{video}", "--youtube", "auto", "--extract")
     print(f"{video} | OpenClaw's own skill: exit {code}, {len(out.split())} words | {' '.join(everything.split())[:260]}", flush=True)
 
+# As on a server: the key in OpenClaw's own .env, the config only names it, and nothing is asked of a running Gateway.
+home = os.path.expanduser("~/.openclaw")
+os.makedirs(home, exist_ok=True)
+with open(f"{home}/.env", "a") as env:
+    env.write(f"SUPRSONIC_API_KEY={KEY}\n")
 code, _, said = run("openclaw", "mcp", "add", "suprsonic", "--url", SERVER, "--transport", "streamable-http",
-                    "--header", f"Authorization=Bearer {KEY}")
+                    "--timeout", "180", "--no-probe", "--header", "Authorization=Bearer ${SUPRSONIC_API_KEY}")
 print(f"openclaw mcp add: exit {code} | {' '.join(said.split())[:300]}", flush=True)
+config = open(f"{home}/openclaw.json").read()
+print("the key is in the config:", KEY in config, flush=True)
 code, out, said = run("openclaw", "mcp", "probe", "suprsonic", "--json")
 names = [name for name in ("video-info", "video-watch", "video-download", "transcribe", "subtitle", "ad-breakdown") if name in said]
 print(f"openclaw mcp probe: exit {code}, sees {len(names)} of 6 tools {names} | {' '.join(said.split())[:200]}", flush=True)
