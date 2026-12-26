@@ -539,3 +539,21 @@ def test_a_caption_file_refused_with_429_is_asked_for_and_a_translation_is_not(a
     with pytest.raises(DownloadError, match='HTTP Error 429'):
         run(own_captions(api, 'busy=1&tlang=nl'), tmp_path / 'two', writeautomaticsub=True, **ONLY_CAPTIONS)
     assert len(api.asked) == 1
+
+
+def test_saved_key_file_is_read_when_env_is_unset(monkeypatch, tmp_path):
+    monkeypatch.delenv('SUPRSONIC_API_KEY', raising=False)
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    key_file = tmp_path / 'suprsonic' / 'key'
+    key_file.parent.mkdir(parents=True)
+    key_file.write_text('omk_from_saved_key\n', encoding='utf-8')
+    assert suprsonic.SuprsonicYoutubeIE._saved_suprsonic_key() == 'omk_from_saved_key'
+
+
+def test_suprsonic_reason_surfaces_signed_pack_and_trial_urls():
+    msg = suprsonic.SuprsonicYoutubeIE._suprsonic_reason({
+        'detail': 'Out of credits.',
+        'payment_url': 'https://suprsonic.ai/api/subscription/pack-pay/SIGNED_PACK',
+        'offers': [{'kind': 'trial', 'url': 'https://suprsonic.ai/api/subscription/plan-pay/SIGNED_TRIAL'}],
+    })
+    assert 'SIGNED_PACK' in msg and 'SIGNED_TRIAL' in msg

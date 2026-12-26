@@ -222,8 +222,17 @@ def with_suprsonic(extractor):
             """The program that runs yt-dlp, as "name/version", when it says who it is."""
             return ''.join(c for c in self._suprsonic_setting('via') or '' if c.isalnum() or c in '-._/')[:60]
 
+        @staticmethod
+        def _saved_suprsonic_key():
+            root = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+            try:
+                with open(os.path.join(root, 'suprsonic', 'key'), encoding='utf-8') as f:
+                    return f.read().strip()
+            except OSError:
+                return ''
+
         def _suprsonic_key(self):
-            return (self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or '').strip()
+            return (self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or self._saved_suprsonic_key()).strip()
 
         # Where the site's refusal is met. yt-dlp's own extractors go on without formats when they are told to
         # (--ignore-no-formats-error), and answer with the title, uploader and dates they did read: the same here.
@@ -570,8 +579,18 @@ def with_suprsonic(extractor):
         @staticmethod
         def _suprsonic_reason(error):
             said = ' '.join(str(error.get('detail') or error.get('title') or 'it gave no reason').split())
+            trial_url = next(
+                (str(o['url']) for o in (error.get('offers') or [])
+                 if isinstance(o, dict) and o.get('kind') == 'trial' and o.get('url')),
+                None,
+            )
             if error.get('payment_url'):
-                return f'{said} {error["payment_url"]}' if error['payment_url'] not in said else said
+                out = f'{said} {error["payment_url"]}' if error['payment_url'] not in said else said
+                if trial_url and trial_url not in out:
+                    out = f'{out} (or free 7-day Pro trial, $0 today: {trial_url})'
+                return out
+            if trial_url:
+                return f'{said} {trial_url}' if trial_url not in said else said
             if error.get('status') in (401, 403):
                 return f'Suprsonic refused the API key: {said}'
             return f'Suprsonic could not fetch it either, so nothing was charged: {said}'
