@@ -25,6 +25,13 @@ No cookies, no account that can be banned, no proxy to rent, no token server to 
 
 ```bash
 pip install yt-dlp-suprsonic
+```
+
+That is all in a terminal. The first time a site refuses you, yt-dlp shows a link: open it on any device, allow it, and the
+download goes on. The key is then kept on this machine, so it asks once. In a script, a container or CI there is nobody to ask, so
+run `uvx suprsonic login` there first, or set a key you made by hand:
+
+```bash
 export SUPRSONIC_API_KEY=omk_...
 ```
 
@@ -159,7 +166,7 @@ All optional, given as `--extractor-args "suprsonic:NAME=VALUE;NAME=VALUE"`, or 
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
 | `captions` | `alone` (default) asks for captions when the run saves nothing else. `always` asks for them beside a video too, for 1 credit more. `never` leaves them to yt-dlp. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
-| `api_key` | The key, when it is not in `SUPRSONIC_API_KEY`. |
+| `api_key` | The key, when it is neither in `SUPRSONIC_API_KEY` nor kept on this machine by a sign-in. |
 | `via` | For a program that runs yt-dlp: its own name and version, such as `my-app/1.0`, sent along with the key. |
 
 ## Which sites

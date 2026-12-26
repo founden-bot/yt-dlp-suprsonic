@@ -7,13 +7,15 @@ could still read itself. The quality is the one your own -f and -S ask for. A vi
 A run that saves only captions (--skip-download with --write-subs or --write-auto-subs) gets those of a YouTube video or a
 TikTok the same way.
 
-The API key is read from SUPRSONIC_API_KEY, or from --extractor-args "suprsonic:api_key=...". See the README for the
-other settings (mode, captions, quality, max_credits).
+The API key is read from SUPRSONIC_API_KEY, from --extractor-args "suprsonic:api_key=...", or from the file a sign-in left
+on this machine. In a terminal without one, the plugin shows a link that makes one and goes on with the download once it is
+allowed. See the README for the other settings (mode, captions, quality, max_credits).
 """
 
 import json
 import os
 import re
+import sys
 import time
 import urllib.parse
 from collections import ChainMap
@@ -40,11 +42,12 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
 
 API = 'https://suprsonic.ai/v1/video/download'
 CAPTIONS_API = 'https://suprsonic.ai/v1/video/info'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
+SIGN_IN_API = 'https://suprsonic.ai/v1/oauth/device'
 AUDIO = 'm4a'
 CAPTIONS = 'captions'
 CREDITS = {'mp4': 3, AUDIO: 2, CAPTIONS: 1}
@@ -71,6 +74,74 @@ class Unreachable(Exception):
     def __init__(self, message, reason='failed', link=None):
         super().__init__(message)
         self.reason, self.link = reason, link
+
+
+def key_file():
+    """Where a sign-in keeps the key of this machine (`suprsonic login`, or yt-dlp in a terminal): one file for all of
+    Suprsonic's tools."""
+    return os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'suprsonic', 'key')
+
+
+def saved_key():
+    try:
+        with open(key_file(), encoding='utf-8') as file:
+            return file.read().strip()
+    except (OSError, ValueError):
+        return ''
+
+
+def save_key(key):
+    """Kept for its owner alone, and put in place whole: another run may read it at this moment."""
+    path = key_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with os.fdopen(os.open(f'{path}.{os.getpid()}', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as file:
+        file.write(key + '\n')
+    os.replace(f'{path}.{os.getpid()}', path)
+    return path
+
+
+def at_a_terminal():
+    """Whether a person started this and reads it now."""
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
+
+
+def sign_in(ydl, program, say):
+    """A key for the person at this terminal, without anything to copy: they open the link this shows, on any device, and
+    allow it, and the key arrives here by itself (OAuth's device grant, RFC 8628). Raises Unreachable without one."""
+
+    def ask(url, **fields):
+        try:
+            answer = ydl.urlopen(Request(url, data=urllib.parse.urlencode(fields).encode()))
+        except HTTPError as error:  # "not yet" is a 400 with its reason in it
+            answer = error.response
+        return json.loads(answer.read())
+
+    try:
+        asked = ask(SIGN_IN_API, client_id=program)
+        link, pause = asked['verification_uri_complete'], asked.get('interval') or 5
+    except Exception as error:
+        raise Unreachable('Suprsonic could not start a sign-in', 'no_key', KEY_PAGE.format(program)) from error
+    say(f'Open this link on any device and allow it, and this goes on by itself:\n\n  {link}\n\n'
+        f'It shows the code {asked["user_code"]}. A new account gets 25 free credits, no card. '
+        f'Waiting {asked["expires_in"] // 60} minutes at most.')
+    until = time.monotonic() + asked['expires_in']
+    while time.monotonic() < until:
+        time.sleep(pause)
+        try:
+            answer = ask(asked['token_endpoint'], grant_type=asked['grant_type'], device_code=asked['device_code'])
+        except Exception:  # a connection that drops while somebody signs in is no answer
+            continue
+        if answer.get('access_token'):
+            try:
+                say(f'Signed in. The key is kept in {save_key(answer["access_token"])}')
+            except OSError as error:
+                say(f'Signed in for this run. The key could not be kept for the next one: {error}')
+            return answer['access_token']
+        if answer.get('error') == 'slow_down':
+            pause += 5
+        elif answer.get('error') != 'authorization_pending':
+            break
+    raise Unreachable('Nobody allowed the sign-in', 'no_key', KEY_PAGE.format(program))
 
 
 class SuprsonicFD(HttpFD):
@@ -222,17 +293,22 @@ def with_suprsonic(extractor):
             """The program that runs yt-dlp, as "name/version", when it says who it is."""
             return ''.join(c for c in self._suprsonic_setting('via') or '' if c.isalnum() or c in '-._/')[:60]
 
-        @staticmethod
-        def _saved_suprsonic_key():
-            root = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
-            try:
-                with open(os.path.join(root, 'suprsonic', 'key'), encoding='utf-8') as f:
-                    return f.read().strip()
-            except OSError:
-                return ''
-
         def _suprsonic_key(self):
-            return (self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or self._saved_suprsonic_key()).strip()
+            return ((self._suprsonic_setting('api_key') or os.environ.get('SUPRSONIC_API_KEY') or '').strip()
+                    or self._downloader.__dict__.get('_suprsonic_signed_in') or saved_key())
+
+        def _suprsonic_sign_in(self, wanted, refusal):
+            """A key from the person who runs yt-dlp in a terminal, asked for once a run. Any other program that runs it, a
+            script or a server has nobody to ask, and gets the page to make one on instead."""
+            ydl = self._downloader
+            if ('_suprsonic_signed_in' in ydl.__dict__ or ydl.params.get('quiet') or ydl.params.get('logger')
+                    or self._suprsonic_via() or not at_a_terminal()):
+                return ''
+            ydl.__dict__['_suprsonic_signed_in'] = ''
+            what = 'its captions' if wanted == CAPTIONS else 'it'
+            self.to_screen(f'{refusal + ". " if refusal else ""}Suprsonic can fetch {what}, and needs you to sign in once')
+            ydl.__dict__['_suprsonic_signed_in'] = sign_in(ydl, 'yt-dlp', self.to_screen)
+            return ydl.__dict__['_suprsonic_signed_in']
 
         # Where the site's refusal is met. yt-dlp's own extractors go on without formats when they are told to
         # (--ignore-no-formats-error), and answer with the title, uploader and dates they did read: the same here.
@@ -391,7 +467,7 @@ def with_suprsonic(extractor):
             """What the API answers about a video's captions in one language: their lines, or the languages it does have."""
             if not url_or_none(url):  # yt-dlp also takes a YouTube video by its id alone
                 url = f'https://www.youtube.com/watch?v={video_id}'
-            key, spent = self._suprsonic_allowed(CAPTIONS)
+            key, spent = self._suprsonic_allowed(CAPTIONS, refusal)
             which = 'captions' if language == SPOKEN else f'"{language}" captions'
             self.to_screen(f'{video_id}: {refusal + ". " if refusal else ""}Fetching its {which} through Suprsonic (1 credit)')
             read, credits = self._suprsonic_answer(
@@ -460,14 +536,15 @@ def with_suprsonic(extractor):
                 'formats': formats,
             }
 
-        def _suprsonic_allowed(self, wanted):
+        def _suprsonic_allowed(self, wanted, refusal=None):
             """The key to ask with, and the list of what this run has spent so far."""
-            key = self._suprsonic_key()
+            key = self._suprsonic_key() or self._suprsonic_sign_in(wanted, refusal)
             if not key:
                 page = KEY_PAGE.format(self._suprsonic_via().partition('/')[0] or 'yt-dlp')
                 raise Unreachable(
                     f'Suprsonic can fetch {"its captions" if wanted == CAPTIONS else "it"}: set SUPRSONIC_API_KEY to a key from '
-                    f'{page} (25 free credits, {CREDITS[wanted]} a {"video" if wanted == CAPTIONS else "file"})', 'no_key', page)
+                    f'{page} (25 free credits, {CREDITS[wanted]} a {"video" if wanted == CAPTIONS else "file"}), or run '
+                    '"uvx suprsonic login" on this machine: it shows a link and keeps the key here', 'no_key', page)
             limit = int_or_none(self._suprsonic_setting('max_credits'))
             spent = self._downloader.__dict__.setdefault('_suprsonic_spent', [])
             if limit is not None and sum(spent) + CREDITS[wanted] > limit:
@@ -477,7 +554,7 @@ def with_suprsonic(extractor):
 
         def _suprsonic_fetch(self, url, video_id, wanted, quality, refusal=None):
             """The record of the file, made and paid for."""
-            key, spent = self._suprsonic_allowed(wanted)
+            key, spent = self._suprsonic_allowed(wanted, refusal)
             self.to_screen(
                 f'{video_id}: {refusal + ". " if refusal else ""}Fetching it through Suprsonic '
                 f'({CREDITS[wanted]} credits if it arrives)')
@@ -592,7 +669,7 @@ def with_suprsonic(extractor):
             if trial_url:
                 return f'{said} {trial_url}' if trial_url not in said else said
             if error.get('status') in (401, 403):
-                return f'Suprsonic refused the API key: {said}'
+                return f'Suprsonic refused the API key: {said}. "uvx suprsonic login" gives this machine a new one'
             return f'Suprsonic could not fetch it either, so nothing was charged: {said}'
 
     # Two threads that start yt-dlp at the same moment load this file twice, and yt-dlp registers only the first class made

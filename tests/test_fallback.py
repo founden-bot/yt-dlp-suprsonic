@@ -1,10 +1,13 @@
 """The plugin against a stand-in for the API and an extractor a site refuses: no network, no key, no credits."""
 
 import json
+import logging
+import os
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qsl
 
 import pytest
 import yt_dlp
@@ -23,7 +26,8 @@ class Api(BaseHTTPRequestHandler):
     answers, asked, holds = [], [], 0
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        sent = self.rfile.read(int(self.headers['Content-Length'])).decode()
+        body = json.loads(sent) if sent.startswith('{') else dict(parse_qsl(sent))
         self.asked.append({**body, 'path': self.path, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
         threading.Event().wait(self.holds)
         status, answer = self.answers.pop(0)
@@ -55,13 +59,15 @@ class Api(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def api(monkeypatch):
+def api(monkeypatch, tmp_path_factory):
     server = HTTPServer(('127.0.0.1', 0), Api)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}'
     monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
     monkeypatch.setattr(suprsonic, 'CAPTIONS_API', f'{base}/v1/video/info')
+    monkeypatch.setattr(suprsonic, 'SIGN_IN_API', f'{base}/v1/oauth/device')
     monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path_factory.mktemp('config')))
     monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
     Api.answers, Api.asked, Api.holds = [], [], 0
     Api.base = base
@@ -262,6 +268,63 @@ def test_without_a_key_the_error_says_where_to_get_one(api, monkeypatch):
     with pytest.raises(DownloadError, match='not a bot.*SUPRSONIC_API_KEY.*25 free credits'):
         run(BLOCKED)
     assert api.asked == []
+
+
+def sign_in_started(api):
+    return 200, {'device_code': 'secret', 'user_code': 'BCDF-GHJK', 'expires_in': 900, 'interval': 5, 'grant_type': 'device',
+                 'verification_uri_complete': 'https://suprsonic.ai/app/connect?code=BCDF-GHJK', 'token_endpoint': f'{api.base}/token'}
+
+
+@pytest.fixture
+def terminal(api, monkeypatch):
+    """A person at a terminal without a key."""
+    monkeypatch.delenv('SUPRSONIC_API_KEY')
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: True)
+    return api
+
+
+def test_in_a_terminal_without_a_key_a_link_is_shown_and_the_download_goes_on(terminal, tmp_path, capsys):
+    terminal.answers = [
+        sign_in_started(terminal), (400, {'error': 'authorization_pending'}), (400, {'error': 'slow_down'}),
+        (200, {'access_token': 'omk_new'}), done(terminal), done(terminal)]
+    run(BLOCKED, tmp_path, download=True, quiet=False)
+    said = capsys.readouterr().out
+    assert 'https://suprsonic.ai/app/connect?code=BCDF-GHJK' in said and 'code BCDF-GHJK' in said
+    assert [asked['path'] for asked in terminal.asked] == ['/v1/oauth/device', '/token', '/token', '/token', '/v1/video/download']
+    assert terminal.asked[0]['client_id'] == 'yt-dlp' and terminal.asked[1]['device_code'] == 'secret'
+    assert terminal.asked[-1]['key'] == 'Bearer omk_new'
+    assert saved(tmp_path) == ['abc.mp4']
+    # It is kept for the next run, for its owner alone, and nobody is asked again.
+    assert os.stat(suprsonic.key_file()).st_mode & 0o777 == 0o600
+    run(BLOCKED, tmp_path / 'next', download=True)
+    assert terminal.asked[-1]['key'] == 'Bearer omk_new' and not terminal.answers
+
+
+@pytest.mark.parametrize('answer', [(400, {'error': 'access_denied'}), (400, {'error': 'expired_token'})])
+def test_a_sign_in_nobody_allows_leaves_the_refusal_standing(terminal, answer):
+    terminal.answers = [sign_in_started(terminal), answer]
+    with pytest.raises(DownloadError, match='not a bot.*Nobody allowed the sign-in'):
+        run(BLOCKED, quiet=False)
+    assert suprsonic.saved_key() == ''
+
+
+def test_one_sign_in_is_offered_a_run(terminal):
+    terminal.answers = [sign_in_started(terminal), (400, {'error': 'access_denied'})]
+    ydl = yt_dlp.YoutubeDL({'no_warnings': True}, auto_init=False)
+    plugin = suprsonic.SuprsonicYoutubeIE(ydl)
+    with pytest.raises(suprsonic.Unreachable, match='Nobody allowed'):
+        plugin._suprsonic_allowed('mp4')
+    with pytest.raises(suprsonic.Unreachable, match='set SUPRSONIC_API_KEY'):
+        plugin._suprsonic_allowed('mp4')
+    assert len(terminal.asked) == 2
+
+
+@pytest.mark.parametrize('program', [
+    {'quiet': True}, {'quiet': False, 'args': {'via': ['some-app/1.0']}}, {'quiet': False, 'logger': logging.getLogger('app')}])
+def test_a_program_that_runs_yt_dlp_is_never_held_up_by_a_sign_in(terminal, program):
+    with pytest.raises(DownloadError, match='set SUPRSONIC_API_KEY.*uvx suprsonic login'):
+        run(BLOCKED, **program)
+    assert terminal.asked == []
 
 
 def test_a_run_stops_at_its_max_credits(api):
@@ -547,7 +610,7 @@ def test_saved_key_file_is_read_when_env_is_unset(monkeypatch, tmp_path):
     key_file = tmp_path / 'suprsonic' / 'key'
     key_file.parent.mkdir(parents=True)
     key_file.write_text('omk_from_saved_key\n', encoding='utf-8')
-    assert suprsonic.SuprsonicYoutubeIE._saved_suprsonic_key() == 'omk_from_saved_key'
+    assert suprsonic.saved_key() == 'omk_from_saved_key'
 
 
 def test_suprsonic_reason_surfaces_signed_pack_and_trial_urls():
