@@ -176,6 +176,22 @@ with yt_dlp.YoutubeDL({'format': 'bv*[height<=1080]+ba/b'}) as ydl:
     ydl.download(['https://www.youtube.com/watch?v=aqz-KE-bpKQ'])
 ```
 
+### LangChain's YoutubeAudioLoader
+
+It calls yt-dlp, so with this plugin it works on a server again and its code stays as it is, here with Whisper on the same machine:
+
+```python
+from langchain_community.document_loaders.blob_loaders.youtube_audio import YoutubeAudioLoader
+from langchain_community.document_loaders.generic import GenericLoader
+from langchain_community.document_loaders.parsers.audio import FasterWhisperParser
+
+loader = GenericLoader(YoutubeAudioLoader(["https://www.youtube.com/watch?v=jNQXAC9IVRw"], "sound"), FasterWhisperParser(device="cpu"))
+documents = loader.load()   # 2 credits for a video YouTube refuses
+```
+
+faster-whisper 1.2.1 needs `pip install "av<19"`. Which Whisper model to take without a graphics card, measured:
+[YouTube audio for Whisper on a server](https://suprsonic.ai/articles/youtube-audio-whisper-server-langchain).
+
 ## In Node
 
 [yt-dlp-suprsonic on npm](https://www.npmjs.com/package/yt-dlp-suprsonic) is this plugin for programs that start yt-dlp from Node:
