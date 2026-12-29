@@ -13,6 +13,6 @@
   "rules": [
     "Python: `pip install yt-dlp yt-dlp-suprsonic`. Node.js: `npm install yt-dlp-suprsonic`. Docker: `suprsonicai/yt-dlp-suprsonic`.",
     "Set `SUPRSONIC_API_KEY` (25 free credits, no card: https://suprsonic.ai/get-api-key). Try live with zero login at https://suprsonic.ai/playground.",
-    "Hosted Video MCP Server: `https://suprsonic.ai/v1/mcp/video`. Failed calls cost $0; non-expiring packs start at $9 (500 credits); Pro Annual Pass is $290/year (24,000 credits)."
+    "Hosted Video MCP Server: `https://suprsonic.ai/v1/mcp/video`. Failed calls cost $0; prepaid packs (valid for 12 months) start at $9 (500 credits); Pro Annual Pass is $290/year (24,000 credits)."
   ]
 }

@@ -120,6 +120,11 @@ with claude-video 0.3.2 as its author ships it:
 A video is 3 credits and its captions 1. An agent without yt-dlp and FFmpeg can have the pictures and the transcript made for it
 instead: [video-watch](https://suprsonic.ai/apis/video-watch?utm_source=yt-dlp&utm_medium=readme), 5 credits for 10 minutes.
 
+**MCP servers that run yt-dlp**, such as [@anaisbetts/mcp-youtube](https://www.npmjs.com/package/@anaisbetts/mcp-youtube), give an
+assistant a video's words from the yt-dlp they find on the machine. Put the plugin beside that yt-dlp and nothing else changes:
+tried with its version 0.8.0 on 29 December 2026, the assistant got the same six lines of `jNQXAC9IVRw` through the plugin as from
+YouTube. An assistant that takes a remote server needs nothing installed: `https://suprsonic.ai/v1/mcp/video`.
+
 **[OpenBot](https://github.com/openbot-hub/openbot) on a server** reads videos with its own yt-dlp. It takes the plugin from its home
 folder, which is its data and stays when you update it. Nothing has to be restarted (from 0.2.4):
 
@@ -184,6 +189,29 @@ spawn("yt-dlp", [...args, "-o", "video.mp4", "https://www.youtube.com/watch?v=aq
 For `youtube-dl-exec`, change its name in your code to
 [`youtube-dl-exec-suprsonic`](https://www.npmjs.com/package/youtube-dl-exec-suprsonic).
 
+## In PHP, Go, C# and other languages
+
+A library that starts yt-dlp takes the plugin without a change to your code, because it is yt-dlp that loads it. We tried it with
+[norkunas/youtube-dl-php](https://packagist.org/packages/norkunas/youtube-dl-php) and with
+[go-ytdlp](https://github.com/lrstanley/go-ytdlp); YoutubeDLSharp in C# starts the same program. Once on the server:
+
+```bash
+sudo mkdir -p /etc/yt-dlp/plugins
+sudo curl -L -o /etc/yt-dlp/plugins/yt-dlp-suprsonic.zip \
+  https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
+```
+
+```php
+$yt = new YoutubeDl\YoutubeDl();   // the same calls as before, with SUPRSONIC_API_KEY in the environment
+$videos = $yt->download(YoutubeDl\Options::create()->downloadPath('/var/videos')->url('https://www.youtube.com/watch?v=jNQXAC9IVRw'));
+```
+
+yt-dlp has to see the key: PHP-FPM hands its own environment on only with `clear_env = no`, and Laravel stops reading `.env` once its
+configuration is cached. On Windows the folder is `%APPDATA%\yt-dlp\plugins`.
+
+PHP without yt-dlp on the server: [suprsonic/youtube-downloader](https://packagist.org/packages/suprsonic/youtube-downloader) for the
+files, [suprsonic/youtube-transcript](https://packagist.org/packages/suprsonic/youtube-transcript) for the captions.
+
 ## In Docker
 
 An image with the newest yt-dlp, rebuilt every morning, for amd64 and arm64. FFmpeg, Deno, curl_cffi and this plugin are inside:
@@ -238,7 +266,7 @@ more is charged, unless you switched on automatic refills in your account.
 | `-F`, `--simulate`, `--skip-download` without captions, and printing a video's title or date (`--print`) | nothing |
 | Printing the link of the file itself (`-g`, `--print urls`) | as the video, since the file is made for it |
 
-For video and audio files, [500 credits for $9](https://suprsonic.ai/get-api-key?buy_pack=starter_500&utm_source=yt-dlp&utm_medium=readme&utm_campaign=pack) cover 166 videos or 250 audio files. Buy once and use the same key. Credits never expire. For a longer list, [2,500 credits for $29](https://suprsonic.ai/get-api-key?buy_pack=dev_29&utm_source=yt-dlp&utm_medium=readme&utm_campaign=pack) cover 833 videos. [Compare all packs and plans](https://suprsonic.ai/plans?utm_source=yt-dlp&utm_medium=readme).
+For video and audio files, [500 credits for $9](https://suprsonic.ai/get-api-key?buy_pack=starter_500&utm_source=yt-dlp&utm_medium=readme&utm_campaign=pack) cover 166 videos or 250 audio files. Buy once and use the same key. Credits are valid for 12 months. For a longer list, [2,500 credits for $29](https://suprsonic.ai/get-api-key?buy_pack=dev_29&utm_source=yt-dlp&utm_medium=readme&utm_campaign=pack) cover 833 videos. [Compare all packs and plans](https://suprsonic.ai/plans?utm_source=yt-dlp&utm_medium=readme).
 
 The prepaid dollar balance can pay for caption lookups. Video and audio downloads require credits, even if you have dollars left.
 

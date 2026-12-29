@@ -43,7 +43,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.3.1'
+__version__ = '0.3.2'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
