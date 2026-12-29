@@ -47,6 +47,24 @@ curl -L -o ~/.config/yt-dlp/plugins/yt-dlp-suprsonic.zip \
   https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
 ```
 
+## Resume a list after adding credits
+
+For a list of recordings you have permission to save, put one link per line in `talks.txt`.
+
+```bash
+yt-dlp -f bestaudio -a talks.txt --download-archive saved.txt \
+  --extractor-args "suprsonic:background=1;wait_for_credits=1"
+```
+
+In a terminal you see the balance after a paid file. If you have one credit left and the next
+audio file needs two, the plugin shows where to add credits. When a request is refused for credits,
+the command above pauses. Review the price and complete checkout in your browser if you want to
+continue. Type `r` and press Enter to retry the same item. If the file was already in progress,
+the plugin checks its original job ID. It never makes a purchase. Keep the checkout link private.
+
+Enter alone declines the retry. If you close the terminal, repeat the command with the same archive
+to skip files already saved. Scripts and programs using the plugin receive the error without a prompt.
+
 ## Only the transcript
 
 A run that saves captions and no video works the same way. This is what most scripts, AI agents and tools such as
@@ -234,6 +252,8 @@ capitals: `SUPRSONIC_MAX_CREDITS=300`, `SUPRSONIC_QUALITY=720` (from 0.2.4).
 |---|---|
 | `mode` | `fallback` (default) asks Suprsonic only after the site refused: the page, or the file, with `HTTP Error 403: Forbidden` or a few bytes in its place. `always` asks it first, which saves the refused attempt where you know the site is blocked. `never` turns it off. |
 | `max_credits` | Stops asking once this run has used that many credits, so a long playlist cannot use more than you mean it to. |
+| `background` | `1` uses short requests to start and check a video or audio job. The command still waits for the file. Useful when a proxy cuts long requests short. |
+| `wait_for_credits` | `1` lets you retry after adding credits in an interactive terminal. A run's own `max_credits` limit still applies. |
 | `captions` | `alone` (default) asks for captions when the run saves nothing else. `always` asks for them beside a video too, for 1 credit more. `never` leaves them to yt-dlp. |
 | `quality` | `360`, `480`, `720`, `1080` or `best`, when it should not follow your `-f` and `-S`. |
 | `api_key` | The key, when it is neither in `SUPRSONIC_API_KEY` nor kept on this machine by a sign-in. |

@@ -38,8 +38,10 @@ class Api(BaseHTTPRequestHandler):
             return
         self.asked.append({**body, 'path': self.path, 'key': self.headers['Authorization'], 'agent': self.headers['User-Agent']})
         threading.Event().wait(self.holds)
-        status, answer = self.answers.pop(0)
+        status, answer, *headers = self.answers.pop(0)
         self.send_response(status)
+        for name, value in (headers[0] if headers else {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(json.dumps(answer).encode() if isinstance(answer, dict) else answer)
 
@@ -251,6 +253,59 @@ def test_a_long_video_is_waited_for_and_paid_once(api):
     api.answers = [waiting, refused(429, 'Too many', retry_after_seconds=60), (502, b'<html>'), done(api)]
     assert run(BLOCKED)['height'] == 720
     assert [a.get('job_id') for a in api.asked] == [None, 'vdl_1', 'vdl_1', 'vdl_1']
+    assert all('background' not in a for a in api.asked)
+
+
+def test_audio_continues_on_the_same_job_after_the_owner_refills(api, monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda: 'r')
+    url = 'https://suprsonic.ai/pay'
+    api.answers = [
+        (200, {'success': True, 'credits_used': 0, 'data': {'status': 'processing', 'job_id': 'vdl_1'}}),
+        refused(402, 'One left.', payment_url=url, offers=[
+            {'kind': 'credit_pack', 'credits': 500, 'price_usd': 9, 'recurring': False, 'url': url}]),
+        (*done(api, credits=2), {'X-Credits-Remaining': '499'}),
+    ]
+    run(BLOCKED, tmp_path, download=True, quiet=False, format='bestaudio',
+        args={'wait_for_credits': ['1'], 'background': ['1'], 'max_credits': ['2']})
+    assert (tmp_path / 'abc.m4a').read_bytes() == FILE
+    assert [a.get('job_id') for a in api.asked] == [None, 'vdl_1', 'vdl_1']
+    assert all(a['background'] for a in api.asked)
+    assert all('url' not in a for a in api.asked[1:])
+    said = capsys.readouterr().err
+    assert '500 credits for $9 once, no subscription' in said and url in said
+    assert '499 Suprsonic credits left' in said
+
+
+@pytest.mark.parametrize(('left', 'shown'), [(1, True), (2, False)])
+def test_terminal_only_offers_more_when_the_next_audio_file_wont_fit(api, left, shown, monkeypatch, capsys):
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: True)
+    api.answers = [(*done(api, credits=2), {'x-credits-remaining': str(left), 'x-suprsonic-topup-url': 'https://suprsonic.ai/refill'})]
+    run(BLOCKED, quiet=False, format='bestaudio')
+    out, err = capsys.readouterr()
+    assert ('suprsonic.ai/refill' in err) is shown
+    assert 'suprsonic.ai/refill' not in out
+    assert 'Another M4A takes 2' in err
+
+
+@pytest.mark.parametrize('args,quiet,terminal', [({}, False, True), ({'wait_for_credits': ['1']}, True, True),
+    ({'wait_for_credits': ['1']}, False, False), ({'wait_for_credits': ['1'], 'via': ['app']}, False, True)])
+def test_automated_runs_and_the_default_never_pause(api, monkeypatch, args, quiet, terminal):
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: terminal)
+    monkeypatch.setattr('builtins.input', lambda: pytest.fail('unexpected prompt'))
+    api.answers = [refused(402, 'One left.', payment_url='https://suprsonic.ai/pay')]
+    with pytest.raises(DownloadError, match='One left'):
+        run(BLOCKED, quiet=quiet, args=args)
+    assert len(api.asked) == 1
+
+
+def test_declining_a_refill_does_not_repeat_the_request(api, monkeypatch):
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda: '')
+    api.answers = [refused(402, 'One left.', payment_url='https://suprsonic.ai/pay')]
+    with pytest.raises(DownloadError, match='One left'):
+        run(BLOCKED, quiet=False, args={'wait_for_credits': ['1']})
+    assert len(api.asked) == 1
 
 
 def test_the_file_lands_on_disk(api, tmp_path):
