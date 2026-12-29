@@ -43,7 +43,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.3.0'
+__version__ = '0.3.1'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
@@ -299,15 +299,12 @@ def playable(formats):
     return any(f.get('vcodec') != 'none' or f.get('acodec') != 'none' for f in formats or [])
 
 
-def owner(page):
+def page_channel_id(page):
     """Whose video it is, from YouTube's page. yt-dlp takes this from the player's answer, which a refused machine does not
     get, and a program that files videos by channel cannot do without it."""
-    channel = traverse_obj(page, (
+    return traverse_obj(page, (
         'contents', 'twoColumnWatchNextResults', 'results', 'results', 'contents', ..., 'videoSecondaryInfoRenderer', 'owner',
         'videoOwnerRenderer', 'navigationEndpoint', 'browseEndpoint', 'browseId', {str}), get_all=False)
-    if not channel or not channel.startswith('UC'):
-        return {}
-    return {'channel_id': channel, 'channel_url': f'https://www.youtube.com/channel/{channel}'}
 
 
 def with_suprsonic(extractor):
@@ -362,6 +359,14 @@ def with_suprsonic(extractor):
             self._suprsonic_page = super().extract_yt_initial_data(*args, **kwargs)
             return self._suprsonic_page
 
+        def _suprsonic_owner(self, info, channel):
+            """Keep the original owner's ID and URL together when the page and the lookup disagree."""
+            if info.get('channel_id') or not isinstance(self, YoutubeIE) or not isinstance(channel, str):
+                return {}
+            if not self.ucid_or_none(channel):
+                return {}
+            return {'channel_id': channel, 'channel_url': info.get('channel_url') or f'https://www.youtube.com/channel/{channel}'}
+
         def _real_extract(self, url):
             mode = self._suprsonic_setting('mode', 'fallback')
             if mode == 'never' or self.get_param('wait_for_video'):
@@ -389,7 +394,7 @@ def with_suprsonic(extractor):
                 if info.get('live_status') in ('is_live', 'is_upcoming'):
                     raise original
                 refusal = original.orig_msg.strip().partition('. ')[0].rstrip('.')
-                info.update({name: value for name, value in owner(self._suprsonic_page).items() if not info.get(name)})
+                info.update(self._suprsonic_owner(info, page_channel_id(self._suprsonic_page)))
             video_id = info.get('id') or self.get_temp_id(url) or self._generic_id(url)
             try:
                 info = self._suprsonic_captions_added(url, video_id, info, refusal)
@@ -616,7 +621,10 @@ def with_suprsonic(extractor):
                         headers=self._suprsonic_headers(key)),
                 video_id, note=False, errnote=False, fatal=False, expected_status=lambda _: True)
             told = traverse_obj(answer, ('data', {dict})) or {}
+            # A missing watch page leaves Tube Archivist without the ID it files by.
+            # Keep the page's owner when present, even if the lookup disagrees.
             return {name: value for name, value in {
+                **self._suprsonic_owner(info, told.get('channel_id')),
                 'duration': float_or_none(told.get('duration_seconds')),
                 'uploader': told.get('uploader'),
                 'upload_date': str(told.get('upload_date') or '').replace('-', '')[:8],

@@ -232,6 +232,25 @@ def test_a_refused_machine_still_tells_whose_video_it_is(monkeypatch):
     assert info['channel_url'] == 'https://www.youtube.com/channel/UC4QobU6STFB0P71PMvOGN5A'
 
 
+@pytest.mark.parametrize('page, supplied, expected', [
+    (False, 'UC4QobU6STFB0P71PMvOGN5A', 'UC4QobU6STFB0P71PMvOGN5A'),
+    (True, 'UCBR8-60-B28hp2BmDPdntcQ', 'UC4QobU6STFB0P71PMvOGN5A'),
+    (False, None, None),
+    (False, 'jawed', None),
+])
+def test_archive_reads_the_channel_with_the_free_length(api, monkeypatch, page, supplied, expected):
+    refuse_like_youtube(monkeypatch)
+    if not page:
+        monkeypatch.setattr(yt_dlp.extractor.youtube._base.YoutubeBaseInfoExtractor, 'extract_yt_initial_data',
+                            lambda *_, **__: {})
+    api.length = {'duration_seconds': 19, 'title': 'Me at the zoo', 'uploader': 'jawed', 'channel_id': supplied}
+    with yt_dlp.YoutubeDL({'quiet': True, 'no_warnings': True, 'skip_download': True}) as ydl:
+        info = ydl.extract_info('https://www.youtube.com/watch?v=jNQXAC9IVRw', download=False)
+    assert info.get('channel_id') == expected
+    assert info.get('channel_url') == (f'https://www.youtube.com/channel/{expected}' if expected else None)
+    assert info['duration'] == 19 and len(api.lengths) == 1 and not api.asked
+
+
 def test_a_video_asked_for_by_its_id_alone(api, monkeypatch, tmp_path):
     refuse_like_youtube(monkeypatch)
     api.answers = [done(api)]

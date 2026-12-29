@@ -2,10 +2,9 @@ name: Agent Zero and a video link
 
 # The suprsonic_video plugin inside Agent Zero's own image, on a cloud machine that YouTube refuses.
 
+# This exercise uses the live API. A release tag ignores push path filters.
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/agent-zero.yml]
 
 permissions:
   contents: read

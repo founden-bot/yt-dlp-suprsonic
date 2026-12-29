@@ -5,7 +5,8 @@ name: Hermes Agent and a video link
 on:
   workflow_dispatch:
   push:
-    paths: [tests/hermes.py, .github/workflows/hermes.yml]
+    branches: [main]
+    paths: [tests/hermes.py]
 
 permissions:
   contents: read

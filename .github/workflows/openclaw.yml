@@ -5,7 +5,8 @@ name: OpenClaw and a video link
 on:
   workflow_dispatch:
   push:
-    paths: [tests/openclaw.py, .github/workflows/openclaw.yml]
+    branches: [main]
+    paths: [tests/openclaw.py]
 
 permissions:
   contents: read
