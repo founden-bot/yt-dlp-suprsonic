@@ -313,7 +313,7 @@ def test_automated_runs_and_the_default_never_pause(api, monkeypatch, args, quie
     monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: terminal)
     monkeypatch.setattr('builtins.input', lambda: pytest.fail('unexpected prompt'))
     api.answers = [refused(402, 'One left.', payment_url='https://suprsonic.ai/pay')]
-    with pytest.raises(DownloadError, match='One left'):
+    with pytest.raises(DownloadError, match='One left' if not args else 'Not enough Suprsonic credits'):
         run(BLOCKED, quiet=quiet, args=args)
     assert len(api.asked) == 1
 
@@ -334,7 +334,7 @@ def test_the_file_lands_on_disk(api, tmp_path):
 
 
 @pytest.mark.parametrize(('answer', 'said'), [
-    (refused(402, 'You are out of credits.', payment_url='https://suprsonic.ai/pay'), 'out of credits. https://suprsonic.ai/pay'),
+    (refused(402, 'You are out of credits.', payment_url='https://suprsonic.ai/pay'), 'https://suprsonic.ai/plans'),
     (refused(401, 'API key not found'), 'refused the API key'),
     (refused(502, 'This video is private.'), 'nothing was charged: This video is private'),
 ])
@@ -666,7 +666,7 @@ def test_captions_by_a_machine_are_not_passed_off_as_written_ones(api, tmp_path,
 
 def test_captions_that_cannot_be_had_leave_the_refusal_standing(api, tmp_path, monkeypatch):
     api.answers = [refused(402, 'You are out of credits.', payment_url='https://suprsonic.ai/pay')]
-    with pytest.raises(DownloadError, match='not a bot.*out of credits. https://suprsonic.ai/pay'):
+    with pytest.raises(DownloadError, match='not a bot.*Not enough Suprsonic credits.*https://suprsonic.ai/plans'):
         run(BLOCKED, tmp_path, writeautomaticsub=True, **ONLY_CAPTIONS)
     monkeypatch.delenv('SUPRSONIC_API_KEY')
     with pytest.raises(DownloadError, match='not a bot.*its captions: set SUPRSONIC_API_KEY.*25 free credits, 1 a video'):
@@ -777,10 +777,25 @@ def test_saved_key_file_is_read_when_env_is_unset(monkeypatch, tmp_path):
     assert suprsonic.saved_key() == 'omk_from_saved_key'
 
 
-def test_suprsonic_reason_surfaces_signed_pack_and_trial_urls():
+def test_suprsonic_reason_surfaces_signed_pack_and_trial_urls_for_the_owner():
     msg = suprsonic.SuprsonicYoutubeIE._suprsonic_reason({
         'detail': 'Out of credits.',
         'payment_url': 'https://suprsonic.ai/api/subscription/pack-pay/SIGNED_PACK',
         'offers': [{'kind': 'trial', 'url': 'https://suprsonic.ai/api/subscription/plan-pay/SIGNED_TRIAL'}],
     })
     assert 'SIGNED_PACK' in msg and 'SIGNED_TRIAL' in msg
+
+
+@pytest.mark.parametrize('args', [{}, {'via': ['download-video-action/1.0']}])
+def test_automated_refusal_keeps_the_pack_but_no_account_details(api, args, monkeypatch):
+    monkeypatch.setenv('CI', 'true')
+    link = 'https://suprsonic.ai/api/subscription/pack-pay/SIGNED_PACK'
+    api.answers = [refused(402, 'Confirm owner@example.test first.', payment_url=link, offers=[
+        {'kind': 'credit_pack', 'id': 'starter_500', 'credits': 500, 'price_usd': 9, 'recurring': False, 'url': link},
+        {'kind': 'trial', 'url': 'https://suprsonic.ai/api/subscription/plan-pay/SIGNED_TRIAL'}])]
+    with pytest.raises(DownloadError) as caught:
+        run(BLOCKED, quiet=False, args=args)
+    said = str(caught.value)
+    assert 'buy_pack=starter_500' in said and '500 credits for $9' in said
+    assert 'SIGNED_' not in said and 'owner@example.test' not in said
+    assert 'utm_source=' + ('download-video-action' if args else 'yt-dlp') in said

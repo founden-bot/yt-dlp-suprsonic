@@ -63,7 +63,8 @@ continue. Type `r` and press Enter to retry the same item. If the file was alrea
 the plugin checks its original job ID. It never makes a purchase. Keep the checkout link private.
 
 Enter alone declines the retry. If you close the terminal, repeat the command with the same archive
-to skip files already saved. Scripts and programs using the plugin receive the error without a prompt.
+to skip files already saved. Scripts and programs using the plugin receive a sign-in link on a credit refusal.
+Sign in to the account that owns the key, check the selected pack and run the same command after purchase.
 
 ## Save a playlist directly to S3 or R2
 

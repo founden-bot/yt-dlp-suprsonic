@@ -25,7 +25,7 @@ export SUPRSONIC_API_KEY=omk_...
 If a proxy ends long requests, set `SUPRSONIC_BACKGROUND=1` in the yt-dlp process.
 The plugin starts a video or audio job and checks the same job ID in short requests until
 the file is ready. Node still waits for yt-dlp to finish. On a credit refusal the process
-returns the error without prompting. After topping up, reuse the same key and yt-dlp
+returns a public sign-in link. Open it with the account that owns the key. After topping up, reuse the same key and yt-dlp
 `--download-archive` to skip the files you already saved.
 
 A key comes with 25 free credits, enough for 8 videos, and needs no card:

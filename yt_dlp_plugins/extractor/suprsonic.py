@@ -43,7 +43,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.3.2'
+__version__ = '0.3.3'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
@@ -109,7 +109,28 @@ def save_key(key):
 
 def at_a_terminal():
     """Whether a person started this and reads it now."""
-    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
+    return not os.getenv('CI') and all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
+
+
+def public_credit_link(offer, program):
+    """Keep the pack choice, but let whoever opens the link sign into their own account."""
+    if not (offer.get('kind') == 'credit_pack' and offer.get('recurring') is False and offer.get('id')):
+        return 'https://suprsonic.ai/plans'
+    return 'https://suprsonic.ai/get-api-key?' + urllib.parse.urlencode({
+        'buy_pack': offer['id'], 'utm_source': program, 'utm_medium': 'cli'})
+
+
+def public_refusal(error, program):
+    """An exception can end up in CI, a CSV or a server response. Keep only the public offer fields."""
+    if not error.get('payment_url') and error.get('status') != 402:
+        return error
+    lead = next((o for o in error.get('offers') or [] if isinstance(o, dict)
+                 and o.get('url') and o['url'] == error.get('payment_url')), {})
+    link = public_credit_link(lead, program)
+    offer = {k: lead[k] for k in ('kind', 'credits', 'price_usd', 'recurring') if k in lead}
+    return {'status': error.get('status'), 'payment_url': link,
+            'detail': 'Not enough Suprsonic credits. Sign in to check your balance and email confirmation.',
+            'offers': [{**offer, 'url': link}] if lead.get('kind') == 'credit_pack' else []}
 
 
 def sign_in(ydl, program, say):
@@ -780,6 +801,8 @@ def with_suprsonic(extractor):
                     if self._suprsonic_resume(error):
                         until = time.monotonic() + LONGEST_WAIT
                         continue
+                    if not self._suprsonic_interactive():
+                        error = public_refusal(error, self._suprsonic_via().partition('/')[0] or 'yt-dlp')
                     link = error.get('payment_url')
                     raise Unreachable(self._suprsonic_reason(error), 'no_credits' if link else 'failed', link)
                 else:
