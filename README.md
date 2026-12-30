@@ -65,6 +65,16 @@ the plugin checks its original job ID. It never makes a purchase. Keep the check
 Enter alone declines the retry. If you close the terminal, repeat the command with the same archive
 to skip files already saved. Scripts and programs using the plugin receive the error without a prompt.
 
+## Save a playlist directly to S3 or R2
+
+For a channel archive, [youtube-to-s3](https://github.com/founden-bot/youtube-to-s3#save-only-missing-recordings)
+uses the same Suprsonic account. It checks the bucket for missing recordings and sends the files straight to storage.
+Preview a playlist of talks without downloading anything or spending credits.
+
+```bash
+uvx youtube-to-s3 --collection "$PLAYLIST_URL" --format m4a --dry-run
+```
+
 ## Only the transcript
 
 A run that saves captions and no video works the same way. This is what most scripts, AI agents and tools such as
