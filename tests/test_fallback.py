@@ -24,6 +24,7 @@ class Api(BaseHTTPRequestHandler):
     answers, asked, holds = [], [], 0
     # A video's length is free, so it is answered apart: `asked` holds what a run pays for.
     length, lengths = {}, []
+    accounts = []
 
     def do_POST(self):
         sent = self.rfile.read(int(self.headers['Content-Length'])).decode()
@@ -44,6 +45,12 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(answer).encode() if isinstance(answer, dict) else answer)
 
     def do_GET(self):
+        if self.path == '/v1/account':
+            account = self.accounts.pop(0) if self.accounts else {'credits': 25}
+            self.send_response(200 if account else 502)
+            self.end_headers()
+            self.wfile.write(json.dumps({'success': True, 'data': account}).encode())
+            return
         if self.path.startswith('/stand-in'):
             self.send_response(206)
             self.send_header('Content-Range', 'bytes 0-0/20')
@@ -74,10 +81,12 @@ def api(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(suprsonic, 'API', f'{base}/v1/video/download')
     monkeypatch.setattr(suprsonic, 'DETAILS_API', f'{base}/v1/video/info')
     monkeypatch.setattr(suprsonic, 'SIGN_IN_API', f'{base}/v1/oauth/device')
+    monkeypatch.setattr(suprsonic, 'ACCOUNT_API', f'{base}/v1/account')
+    monkeypatch.setattr(suprsonic.webbrowser, 'open', lambda link: False)
     monkeypatch.setattr(suprsonic.time, 'sleep', lambda _: None)
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path_factory.mktemp('config')))
     monkeypatch.setenv('SUPRSONIC_API_KEY', 'omk_test')
-    Api.answers, Api.asked, Api.holds, Api.length, Api.lengths = [], [], 0, {}, []
+    Api.answers, Api.asked, Api.holds, Api.length, Api.lengths, Api.accounts = [], [], 0, {}, [], []
     Api.base = base
     yield Api
     server.shutdown()
@@ -388,6 +397,50 @@ def test_a_sign_in_nobody_allows_leaves_the_refusal_standing(terminal, answer):
     with pytest.raises(DownloadError, match='not a bot.*Nobody allowed the sign-in'):
         run(BLOCKED, quiet=False)
     assert suprsonic.saved_key() == ''
+
+
+UNCONFIRMED = {'credits': 0, 'welcome_credits': {'status': 'confirm_email', 'credits': 25, 'email': 'owner@example.test',
+                                                 'action_url': 'https://suprsonic.ai/app/api'}}
+
+
+@pytest.mark.parametrize(('accounts', 'said', 'unsaid'), [
+    ([{'credits': 40}], [], ['free credits arrive', 'are there']),
+    ([UNCONFIRMED, UNCONFIRMED, None, {'credits': 25}], ['"Confirm your email", from support@suprsonic.ai', 'spam', '25 credits are there'], ['owner@']),
+    ([UNCONFIRMED, {'credits': 0}], ['Confirm your email'], ['are there']),
+    ([UNCONFIRMED, {'credits': 0, 'welcome_credits': {'status': 'held', 'credits': 25}}], ['arrive tomorrow (UTC)'], ['are there']),
+    ([None], [], ['free credits arrive', 'are there']),
+])
+def test_a_new_account_is_told_which_email_its_first_download_waits_for(terminal, tmp_path, capsys, accounts, said, unsaid):
+    """31 Dec 2026: a person signed up for this download, allowed it, and it was refused for credits their own inbox held."""
+    terminal.answers, terminal.accounts = [sign_in_started(terminal), (200, {'access_token': 'omk_new'}), done(terminal)], [*accounts]
+    run(BLOCKED, tmp_path, download=True, quiet=False)
+    out = capsys.readouterr().out
+    assert all(words in out for words in said) and not any(words in out for words in unsaid)
+    assert out.count('Confirm your email') <= 1 and not terminal.accounts and saved(tmp_path) == ['abc.mp4']
+
+
+def test_a_wait_for_the_email_ends_and_the_download_says_what_is_missing(terminal, monkeypatch):
+    monkeypatch.setattr(suprsonic, 'CONFIRMED_WITHIN', 0.2)
+    terminal.answers = [sign_in_started(terminal), (200, {'access_token': 'omk_new'}), refused(402, 'Confirm it.')]
+    terminal.accounts = [UNCONFIRMED] * 10_000
+    with pytest.raises(DownloadError, match='not a bot.*Suprsonic credits|not a bot.*Confirm it'):
+        run(BLOCKED, quiet=False)
+
+
+@pytest.mark.parametrize(('platform', 'environment', 'opens'), [
+    ('darwin', {}, True), ('win32', {}, True), ('linux', {'DISPLAY': ':0'}, True), ('linux', {'WAYLAND_DISPLAY': 'w'}, True),
+    ('linux', {}, False), ('darwin', {'SSH_CONNECTION': '1'}, False), ('linux', {'DISPLAY': ':0', 'SSH_TTY': '/dev/pts/1'}, False)])
+def test_the_link_opens_only_in_a_browser_of_this_machine(monkeypatch, platform, environment, opens):
+    for name in ('SSH_CONNECTION', 'SSH_TTY', 'DISPLAY', 'WAYLAND_DISPLAY'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    opened = []
+    monkeypatch.setattr(suprsonic.sys, 'platform', platform)
+    monkeypatch.setattr(suprsonic.webbrowser, 'open', lambda link: opened.append(link) or True)
+    assert suprsonic.open_in_browser('https://suprsonic.ai/x') is opens and bool(opened) is opens
+    monkeypatch.setattr(suprsonic.webbrowser, 'open', lambda link: 1 / 0)
+    assert not suprsonic.open_in_browser('https://suprsonic.ai/x')
 
 
 def test_one_sign_in_is_offered_a_run(terminal):

@@ -18,6 +18,7 @@ import re
 import sys
 import time
 import urllib.parse
+import webbrowser
 from collections import ChainMap
 
 from yt_dlp.downloader import PROTOCOL_MAP
@@ -43,12 +44,13 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.3.4'
+__version__ = '0.3.5'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
 KEY_PAGE = 'https://suprsonic.ai/get-api-key?utm_source={}&utm_medium=plugin'
 SIGN_IN_API = 'https://suprsonic.ai/v1/oauth/device'
+ACCOUNT_API = 'https://suprsonic.ai/v1/account'
 AUDIO = 'm4a'
 CAPTIONS = 'captions'
 CREDITS = {'mp4': 3, AUDIO: 2, CAPTIONS: 1}
@@ -62,6 +64,8 @@ NOT_READ_YET = 'und-orig'
 QUALITIES = {'360': 360, '480': 480, '720': 720, '1080': 1080, 'best': 2160}
 # How long one run waits for a file to be made ("processing" meanwhile); a later run goes on with the same one.
 LONGEST_WAIT = 20 * 60
+# How long a new account's first run waits for its email address to be confirmed, which is what its free credits wait for.
+CONFIRMED_WITHIN = 15 * 60
 # The API holds a request open while it makes the file and answers within 90 seconds. yt-dlp's own patience with a silent
 # host is 20 seconds, which would hang up on every video that takes longer.
 ANSWERS_WITHIN = 150
@@ -112,6 +116,54 @@ def at_a_terminal():
     return not os.getenv('CI') and all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stderr))
 
 
+def open_in_browser(link):
+    """Whether a browser on this machine took the link. Over SSH the person's own browser is on another machine, and a
+    Linux machine without a screen has none to show it in."""
+    if os.getenv('SSH_CONNECTION') or os.getenv('SSH_TTY') or (
+            sys.platform.startswith('linux') and not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY'))):
+        return False
+    try:
+        return webbrowser.open(link)
+    except Exception:
+        return False
+
+
+def confirm_step(free):
+    """What a new account that signed up by email does before its free credits are there, from what /v1/account says of
+    them (`welcome_credits`). Empty when nothing is left to do. Its address is shown to the person at the terminal alone."""
+    if free.get('status') == 'held':
+        return f'Your email is confirmed. Your {free.get("credits") or 25} free credits arrive tomorrow (UTC).'
+    if free.get('status') != 'confirm_email':
+        return ''
+    to = f' to {free["email"]}' if free.get('email') and sys.stdout is not None and sys.stdout.isatty() else ''
+    return (f'Your {free.get("credits") or 25} free credits arrive once you click the link in our email'
+            f'{to}: "Confirm your email", from support@suprsonic.ai. It can be in your spam or junk folder.\n'
+            f'Not there? Send it again from {free.get("action_url") or "https://suprsonic.ai/app/api"}')
+
+
+def wait_for_free_credits(ydl, key, say):
+    """An account made with an email address a moment ago has no credits until its address is confirmed, and the download
+    this sign-in was for would be refused. So it is told which email to open, and the download goes on once they are there."""
+    told, until = '', time.monotonic() + CONFIRMED_WITHIN
+    while time.monotonic() < until:
+        try:
+            account = json.loads(ydl.urlopen(Request(ACCOUNT_API, headers={'Authorization': f'Bearer {key}'})).read())['data']
+            free = account.get('welcome_credits') or {}
+        except Exception:
+            if not told:  # the download itself says what is missing
+                return
+        else:
+            step = '' if account.get('credits') or account.get('balance_usd') else confirm_step(free)
+            if not step or free['status'] != 'confirm_email':
+                if step or (told and account.get('credits')):
+                    say(step or f'{account["credits"]} credits are there')
+                return
+            if not told:
+                told = step
+                say(f'{step}\nThis goes on by itself after that, for {CONFIRMED_WITHIN // 60} minutes at most.')
+        time.sleep(10)
+
+
 def public_credit_link(offer, program):
     """Keep the pack choice, but let whoever opens the link sign into their own account."""
     if not (offer.get('kind') == 'credit_pack' and offer.get('recurring') is False and offer.get('id')):
@@ -157,6 +209,8 @@ def sign_in(ydl, program, say):
     say(f'Open this link on any device and allow it, and this goes on by itself:\n\n  {link}\n\n'
         f'It shows the code {asked["user_code"]}. A new account gets 25 free credits, no card. '
         f'Waiting {asked["expires_in"] // 60} minutes at most.')
+    if open_in_browser(link):
+        say('It is open in your browser now')
     until = time.monotonic() + asked['expires_in']
     while time.monotonic() < until:
         time.sleep(pause)
@@ -169,6 +223,7 @@ def sign_in(ydl, program, say):
                 say(f'Signed in. The key is kept in {save_key(answer["access_token"])}')
             except OSError as error:
                 say(f'Signed in for this run. The key could not be kept for the next one: {error}')
+            wait_for_free_credits(ydl, answer['access_token'], say)
             return answer['access_token']
         if answer.get('error') == 'slow_down':
             pause += 5
