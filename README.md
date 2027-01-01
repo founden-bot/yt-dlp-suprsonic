@@ -21,6 +21,8 @@ $ yt-dlp -S res:720 "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
 
 No cookies, no account that can be banned, no proxy to rent, no token server to run.
 
+Using **Cursor, VS Code, Claude Code, or Codex** for video downloads, captions, and frame analysis? Connect the same pay-on-success balance in one click via [Install in Cursor](https://suprsonic.ai/mcp?client=cursor), [Install in VS Code](https://suprsonic.ai/mcp?client=vscode), or `https://suprsonic.ai/v1/mcp/connect`. For unattended batch pipelines, enable optional single-checkout **Auto-Top-Up** (refills at 50 credits with a 30-day cap, pause anytime) on [suprsonic.ai/plans](https://suprsonic.ai/plans).
+
 ## Install
 
 ```bash
