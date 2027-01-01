@@ -43,7 +43,7 @@ from yt_dlp.utils import (
     url_or_none,
 )
 
-__version__ = '0.3.3'
+__version__ = '0.3.4'
 
 API = 'https://suprsonic.ai/v1/video/download'
 DETAILS_API = 'https://suprsonic.ai/v1/video/info'
@@ -118,6 +118,11 @@ def public_credit_link(offer, program):
         return 'https://suprsonic.ai/plans'
     return 'https://suprsonic.ai/get-api-key?' + urllib.parse.urlencode({
         'buy_pack': offer['id'], 'utm_source': program, 'utm_medium': 'cli'})
+
+
+def list_hint(wanted):
+    audio = ' --audio' if wanted == AUDIO else ''
+    return f'Check a whole list for free with "uvx yt-dlp-suprsonic -a links.txt --download-archive saved.txt{audio}".'
 
 
 def public_refusal(error, program):
@@ -752,13 +757,13 @@ def with_suprsonic(extractor):
             quality = next(q for q, height in QUALITIES.items() if height == best['height'])
             return 'mp4', quality, any(part['acodec'] == 'none' for part in pictures)
 
-        def _suprsonic_resume(self, error):
+        def _suprsonic_resume(self, error, wanted):
             """An interactive run can stay on this item while its owner adds credits in their browser.
             No payment request is ever made here. A program running yt-dlp gets the ordinary error."""
             if (error.get('status') != 402 or not error.get('payment_url')
                     or self._suprsonic_setting('wait_for_credits') != '1' or not self._suprsonic_interactive()):
                 return False
-            self._downloader.to_stderr(self._suprsonic_reason(error))
+            self._downloader.to_stderr(self._suprsonic_reason(error, wanted))
             self._downloader.to_stderr('After adding credits, type r and press Enter to retry this item. Enter alone stops the retry.')
             try:
                 return input().strip().lower() == 'r'
@@ -787,6 +792,8 @@ def with_suprsonic(extractor):
                             cost = CREDITS[wanted]
                             self._downloader.to_stderr(f'{left} Suprsonic credit{"" if left == 1 else "s"} left. Another {wanted.upper()} takes {cost}.')
                             refill = response.headers.get('X-Suprsonic-Topup-Url')
+                            if left < cost and wanted in ('mp4', AUDIO):
+                                self._downloader.to_stderr(list_hint(wanted))
                             if left < cost and refill:
                                 self._downloader.to_stderr(f'Add credits to this account for your next file: {refill}')
                     return data, int_or_none(answer.get('credits_used'), default=0)
@@ -798,13 +805,13 @@ def with_suprsonic(extractor):
                     pause = int_or_none(error.get('retry_after_seconds'), default=60)
                     self.to_screen(f'{video_id}: too many requests to Suprsonic at once, going on in {pause} seconds')
                 elif error:
-                    if self._suprsonic_resume(error):
+                    if self._suprsonic_resume(error, wanted):
                         until = time.monotonic() + LONGEST_WAIT
                         continue
                     if not self._suprsonic_interactive():
                         error = public_refusal(error, self._suprsonic_via().partition('/')[0] or 'yt-dlp')
                     link = error.get('payment_url')
-                    raise Unreachable(self._suprsonic_reason(error), 'no_credits' if link else 'failed', link)
+                    raise Unreachable(self._suprsonic_reason(error, wanted), 'no_credits' if link else 'failed', link)
                 else:
                     failures += 1
                     pause = 5 * failures
@@ -816,7 +823,7 @@ def with_suprsonic(extractor):
                 time.sleep(pause)
 
         @staticmethod
-        def _suprsonic_reason(error):
+        def _suprsonic_reason(error, wanted=None):
             said = ' '.join(str(error.get('detail') or error.get('title') or 'it gave no reason').split())
             link = error.get('payment_url')
             trial = None
@@ -833,6 +840,8 @@ def with_suprsonic(extractor):
             if trial and trial not in said:
                 said += f' Subscription trial: {trial}'
             if link or trial:
+                if error.get('status') == 402 and wanted in ('mp4', AUDIO):
+                    said += f' One {wanted.upper()} takes {CREDITS[wanted]} credits. {list_hint(wanted)}'
                 return said
             if error.get('status') in (401, 403):
                 return f'Suprsonic refused the API key: {said}. "uvx suprsonic login" gives this machine a new one'

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yt-dlp-suprsonic"
-version = "0.3.3"
+version = "0.3.4"
 description = "yt-dlp plugin for servers that YouTube blocks: when a site answers \"Sign in to confirm you're not a bot\", the video or its captions come through Suprsonic's API instead. YouTube, TikTok, Instagram, Facebook, X and Vimeo."
 readme = "README.md"
 license = "MIT"
@@ -20,6 +20,9 @@ classifiers = [
 ]
 dependencies = ["yt-dlp>=2025.9.26"]
 
+[project.scripts]
+yt-dlp-suprsonic = "suprsonic_yt_dlp:main"
+
 [project.urls]
 Homepage = "https://suprsonic.ai/apis/video-download?utm_source=yt-dlp&utm_medium=pypi"
 Pricing = "https://suprsonic.ai/plans?utm_source=yt-dlp&utm_medium=pypi"
@@ -27,7 +30,7 @@ Source = "https://github.com/founden-bot/yt-dlp-suprsonic"
 Issues = "https://github.com/founden-bot/yt-dlp-suprsonic/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["yt_dlp_plugins"]
+packages = ["yt_dlp_plugins", "suprsonic_yt_dlp"]
 
 [tool.hatch.build.targets.sdist]
-include = ["yt_dlp_plugins/", "tests/", "README.md", "LICENSE"]
+include = ["yt_dlp_plugins/", "suprsonic_yt_dlp/", "tests/", "README.md", "LICENSE"]

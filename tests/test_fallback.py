@@ -12,11 +12,9 @@ from urllib.parse import parse_qsl
 import pytest
 import yt_dlp
 from yt_dlp.extractor.common import InfoExtractor
-from yt_dlp.plugins import load_all_plugins
 from yt_dlp.utils import DownloadError
 
-load_all_plugins()
-from yt_dlp_plugins.extractor import suprsonic  # noqa: E402
+from yt_dlp_plugins.extractor import suprsonic
 
 BLOCKED = 'Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication'
 FILE = b'0' * 2048
@@ -294,6 +292,7 @@ def test_audio_continues_on_the_same_job_after_the_owner_refills(api, monkeypatc
     said = capsys.readouterr().err
     assert '500 credits for $9 once, no subscription' in said and url in said
     assert '499 Suprsonic credits left' in said
+    assert 'One M4A takes 2 credits' in said and 'saved.txt --audio' in said
 
 
 @pytest.mark.parametrize(('left', 'shown'), [(1, True), (2, False)])
@@ -305,6 +304,7 @@ def test_terminal_only_offers_more_when_the_next_audio_file_wont_fit(api, left, 
     assert ('suprsonic.ai/refill' in err) is shown
     assert 'suprsonic.ai/refill' not in out
     assert 'Another M4A takes 2' in err
+    assert ('uvx yt-dlp-suprsonic' in err) is shown
 
 
 @pytest.mark.parametrize('args,quiet,terminal', [({}, False, True), ({'wait_for_credits': ['1']}, True, True),
@@ -798,4 +798,38 @@ def test_automated_refusal_keeps_the_pack_but_no_account_details(api, args, monk
     said = str(caught.value)
     assert 'buy_pack=starter_500' in said and '500 credits for $9' in said
     assert 'SIGNED_' not in said and 'owner@example.test' not in said
+    assert 'One MP4 takes 3 credits' in said and 'uvx yt-dlp-suprsonic' in said
     assert 'utm_source=' + ('download-video-action' if args else 'yt-dlp') in said
+
+
+def test_estimated_list_resumes_at_first_missing_id_and_finishes_once(api, tmp_path, monkeypatch, capsys):
+    import shlex
+
+    import suprsonic_yt_dlp as planner
+
+    refuse_like_youtube(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(planner, 'quote', lambda total, key: {
+        'credits': 0, 'need': {'short': total, 'enough': False, 'credits': total},
+    })
+    monkeypatch.setattr(suprsonic, 'at_a_terminal', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda: 'r')
+    archive = tmp_path / 'saved.txt'
+    archive.write_text('youtube aqz-KE-bpKQ\n')
+    batch = tmp_path / 'a list.txt'
+    batch.write_text('https://youtu.be/aqz-KE-bpKQ\nhttps://youtu.be/jNQXAC9IVRw\nhttps://www.youtube.com/watch?v=jNQXAC9IVRw\n')
+    args = ['-a', str(batch), '--download-archive', str(archive)]
+    assert planner.main(args) == 0
+    plan = capsys.readouterr().out
+    assert '1 MP4 x 3' in plan and not api.asked
+    cmd = shlex.split(plan.splitlines()[-1])
+    api.answers = [refused(402, 'Too few credits.', payment_url='https://suprsonic.ai/pay'), done(api)]
+    parsed = yt_dlp.parse_options(cmd[cmd.index('yt-dlp')+1:])
+    with yt_dlp.YoutubeDL(parsed.ydl_opts) as ydl:
+        assert ydl.download(parsed.urls) == 0
+    assert len(api.asked) == 2 and api.asked[0]['url'] == api.asked[1]['url']
+    assert 'jNQXAC9IVRw' in api.asked[0]['url']
+    assert archive.read_text().splitlines() == ['youtube aqz-KE-bpKQ', 'youtube jNQXAC9IVRw']
+    assert [file.read_bytes() for file in tmp_path.glob('*.mp4')] == [FILE]
+    assert planner.main(args) == 0
+    assert 'Nothing left' in capsys.readouterr().out

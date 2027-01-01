@@ -47,6 +47,33 @@ curl -L -o ~/.config/yt-dlp/plugins/yt-dlp-suprsonic.zip \
   https://github.com/founden-bot/yt-dlp-suprsonic/releases/latest/download/yt-dlp-suprsonic.zip
 ```
 
+## Price the files still to download
+
+Put one individual YouTube video link per line in `talks.txt`. Use the same download archive you
+use for that format in yt-dlp. With the plugin installed by pip, run the following free check.
+
+```bash
+yt-dlp-suprsonic -a talks.txt --download-archive saved.txt --audio
+```
+
+With uv, use `uvx yt-dlp-suprsonic` in place of `yt-dlp-suprsonic`. Omit `--audio` for video.
+For example, if 12 entries include two repeats and three distinct videos in your archive, seven
+files remain. That takes at most 14 credits for audio or 21 for video. Each file yt-dlp gets on
+its own costs zero. An archive records completed downloads even if you have since moved the files.
+
+The check reads both files locally. With a saved key or `SUPRSONIC_API_KEY`, it sends only the
+credit estimate with your key to Suprsonic. You see the balance and, if needed and available, a
+one-time pack that covers the gap. A personal checkout link stays in your terminal. Review the
+price in your browser and run the check again after paying. The check never downloads or buys anything.
+
+The last line gives a separate command for a POSIX shell. It ignores yt-dlp config files, uses
+your archive, and caps the run at the estimate or a lower `SUPRSONIC_MAX_CREDITS`. Keep your own
+settings if you use a custom yt-dlp command. Without an explicit archive the check suggests
+`talks.txt.m4a.archive` or `talks.txt.mp4.archive`. Use separate archives for audio and video.
+
+For a playlist or another supported site, give the number of files you still need instead.
+For example, `uvx yt-dlp-suprsonic --count 250 --audio` checks up to 500 credits.
+
 ## Resume a list after adding credits
 
 For a list of recordings you have permission to save, put one link per line in `talks.txt`.
@@ -246,6 +273,14 @@ An image with the newest yt-dlp, rebuilt every morning, for amd64 and arm64. FFm
 ```bash
 docker run --rm -u "$(id -u)" -v "$PWD:/downloads" -e SUPRSONIC_API_KEY \
   ghcr.io/founden-bot/yt-dlp-suprsonic "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+```
+
+To check a list in the container, mount the files read-only and use the estimate command.
+
+```bash
+docker run --rm -v "$PWD:/downloads:ro" -e SUPRSONIC_API_KEY \
+  --entrypoint yt-dlp-suprsonic ghcr.io/founden-bot/yt-dlp-suprsonic \
+  -a talks.txt --download-archive saved.txt --audio
 ```
 
 In an image of your own: `RUN pip install yt-dlp yt-dlp-suprsonic`, with `SUPRSONIC_API_KEY` in the environment.

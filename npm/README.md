@@ -96,6 +96,23 @@ them. [The runs are public](https://github.com/founden-bot/youtube-dl-exec-suprs
 
 The 8 are the same video on each machine. For the other 56, yt-dlp said "Sign in to confirm you're not a bot".
 
+## Estimate a queue before spending credits
+
+The Python companion can price a queue without running the downloader. With uv installed, run
+`uvx yt-dlp-suprsonic --count 250` for 250 videos or add `--audio` for sound only.
+The maximum is 750 credits for video or 500 for audio. Files yt-dlp gets itself cost zero.
+
+If your program uses a yt-dlp download archive, check the remaining individual YouTube links
+in a local text file, one per line.
+
+```sh
+uvx yt-dlp-suprsonic -a talks.txt --download-archive saved.txt
+```
+
+The check skips repeats and archived IDs locally. It uses your saved key or `SUPRSONIC_API_KEY`
+to check the balance and a pack that could cover the difference. Only the credit count goes
+to the account endpoint with your key. The check cannot start downloads or purchases.
+
 ## What it costs
 
 | | |
