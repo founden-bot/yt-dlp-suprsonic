@@ -415,3 +415,12 @@ MIT license.
   - [Starter Pack ($9 once, 500 credits)](https://suprsonic.ai/get-api-key?buy_pack=starter_500&utm_source=github&utm_medium=readme&utm_campaign=yt-dlp-gh): ~166 MP4s or 250 audio files
   - [Builder Pack ($25 once, 2,000 credits)](https://suprsonic.ai/get-api-key?buy_pack=builder_2000&utm_source=github&utm_medium=readme&utm_campaign=yt-dlp-gh): ~666 MP4s or 1,000 audio files
   - [Pro Plan ($29/mo, 2,000 credits/mo, 7-day free trial)](https://suprsonic.ai/plans?plan=pro&utm_source=github&utm_medium=readme&utm_campaign=yt-dlp-gh)
+
+
+## Developer & Creator Partner Program (Earn +500 Credits Per Paid Referral)
+
+Building an n8n/Dify workflow template, open-source starter, MCP guide, or YouTube/TikTok developer tutorial with Suprsonic? Join the self-serve [Suprsonic Partner Program](https://suprsonic.ai/partners) (instant signup, zero manual review):
+
+- **Your audience gets +250 bonus API credits** automatically on their first paid credit pack (starting at $9 for 500 + 250 = 750 credits) or first paid Pro subscription.
+- **You earn +500 bonus API credits** automatically on every referred developer's first paid Stripe credit pack or Pro subscription (valid 12 months, no referral cap).
+- Append `?sref=your-code` to any Suprsonic URL (`/mcp`, `/apis/video-download`, `/plans`, or `/`) with 90-day first-party attribution. Grab your instant link at [suprsonic.ai/partners](https://suprsonic.ai/partners).
